@@ -1,0 +1,26 @@
+# Build outputs
+bin/
+/braid
+tmp/
+
+# Test & coverage artifacts
+*.out
+coverage.html
+
+# Generated artifacts & eval runs
+.braid/*.html
+evals/runs/
+
+# Local workflow & agent files
+AGENTS.md
+ROADMAP.md
+CODING_STANDARDS.md
+.agents
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
