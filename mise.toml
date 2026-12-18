@@ -1,0 +1,14 @@
+[tools]
+go = "1.27.5"
+"go:golang.org/x/tools/gopls" = "0.25.0"
+golangci-lint = "2.16.0"
+gotestsum = "1.13.0"
+lefthook = "2.3.3"
+
+[tasks.lint]
+description = "Run golangci-lint across the codebase"
+run = "golangci-lint run ./..."
+
+[tasks.test]
+description = "Run Go tests with race detector"
+run = "gotestsum -f testdox --format-icons octicons --format-hide-empty-pkg -- -race ./..."

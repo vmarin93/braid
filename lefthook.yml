@@ -1,0 +1,12 @@
+pre-commit:
+  parallel: true
+  commands:
+    lint:
+      glob: "*.go"
+      run: mise run lint
+
+pre-push:
+  parallel: true
+  commands:
+    test:
+      run: mise run test
