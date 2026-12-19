@@ -147,30 +147,24 @@ func TestFindRoot(t *testing.T) {
 func TestSafeJoin(t *testing.T) {
 	t.Parallel()
 
-	// Build a sandbox layout exercising standard cases plus symlink escape chains:
+	// Build a sandbox layout exercising containment, .git guards, non-dir traversal, and symlinks:
 	//   base/
 	//     app/                 <-- root
 	//       .git/config
+	//       submod/.git/config
 	//       .gitignore
 	//       .github/ci.yml
 	//       internal/main.go
-	//       real/other.go
-	//       real/escape        -> <base>/outside
-	//       top/dangling       -> ../../outside/future.txt
-	//       a/b/c/shortcut     -> ../../../top
 	//       docs/internal-link -> ../internal/main.go
-	//       docs/root-link     -> ..
+	//       docs/dir-link      -> ../internal
 	//       docs/git-link      -> ../.git/config
 	//       docs/escape-dir    -> <base>/outside
 	//       docs/dangling-out  -> <base>/outside/never-created.txt
-	//       docs/dangling-up   -> ../real/nonexistent/..
-	//       docs/s1            -> ../../outside
-	//       docs/s2            -> s1/../future.txt
 	//       docs/loop-a        -> loop-b
 	//       docs/loop-b        -> loop-a
 	//     app-secrets/         <-- sibling sharing "/app" prefix (Trap A)
 	//       token.txt
-	//     outside/             <-- symlink target outside root (Trap B)
+	//     outside/             <-- external directory (Trap B)
 	//       secret.txt
 	base := t.TempDir()
 	root := filepath.Join(base, "app")
@@ -181,35 +175,26 @@ func TestSafeJoin(t *testing.T) {
 	realRoot := filepath.Join(realBase, "app")
 
 	mkdirAll(t, filepath.Join(root, ".git"))
+	mkdirAll(t, filepath.Join(root, "submod", ".git"))
 	mkdirAll(t, filepath.Join(root, ".github"))
 	mkdirAll(t, filepath.Join(root, "internal"))
-	mkdirAll(t, filepath.Join(root, "real"))
-	mkdirAll(t, filepath.Join(root, "top"))
-	mkdirAll(t, filepath.Join(root, "a", "b", "c"))
 	mkdirAll(t, filepath.Join(root, "docs"))
 	mkdirAll(t, filepath.Join(base, "app-secrets"))
 	mkdirAll(t, filepath.Join(base, "outside"))
 
 	writeFile(t, filepath.Join(root, ".git", "config"), "[core]\n")
+	writeFile(t, filepath.Join(root, "submod", ".git", "config"), "[core]\n")
 	writeFile(t, filepath.Join(root, ".gitignore"), "bin/\n")
 	writeFile(t, filepath.Join(root, ".github", "ci.yml"), "name: ci\n")
 	writeFile(t, filepath.Join(root, "internal", "main.go"), "package internal\n")
-	writeFile(t, filepath.Join(root, "real", "other.go"), "package real\n")
 	writeFile(t, filepath.Join(base, "app-secrets", "token.txt"), "super-secret\n")
 	writeFile(t, filepath.Join(base, "outside", "secret.txt"), "top-secret\n")
 
 	symlink(t, filepath.Join("..", "internal", "main.go"), filepath.Join(root, "docs", "internal-link"))
-	symlink(t, "..", filepath.Join(root, "docs", "root-link"))
+	symlink(t, filepath.Join("..", "internal"), filepath.Join(root, "docs", "dir-link"))
 	symlink(t, filepath.Join("..", ".git", "config"), filepath.Join(root, "docs", "git-link"))
 	symlink(t, filepath.Join(base, "outside"), filepath.Join(root, "docs", "escape-dir"))
 	symlink(t, filepath.Join(base, "outside", "never-created.txt"), filepath.Join(root, "docs", "dangling-out"))
-	// Use raw "/" strings (not filepath.Join, which cleans away "x/..") so the symlinks actually keep "..".
-	symlink(t, "../real/nonexistent/..", filepath.Join(root, "docs", "dangling-up"))
-	symlink(t, filepath.Join(base, "outside"), filepath.Join(root, "real", "escape"))
-	symlink(t, filepath.Join("..", "..", "..", "top"), filepath.Join(root, "a", "b", "c", "shortcut"))
-	symlink(t, filepath.Join("..", "..", "outside", "future.txt"), filepath.Join(root, "top", "dangling"))
-	symlink(t, filepath.Join("..", "..", "outside"), filepath.Join(root, "docs", "s1"))
-	symlink(t, "s1/../future.txt", filepath.Join(root, "docs", "s2"))
 	symlink(t, "loop-b", filepath.Join(root, "docs", "loop-a"))
 	symlink(t, "loop-a", filepath.Join(root, "docs", "loop-b"))
 
@@ -235,11 +220,6 @@ func TestSafeJoin(t *testing.T) {
 				name:    "non-existent file inside root",
 				relPath: "internal/not-created-yet.go",
 				want:    filepath.Join(realRoot, "internal", "not-created-yet.go"),
-			},
-			{
-				name:    "symlink staying inside root",
-				relPath: "docs/internal-link",
-				want:    filepath.Join(realRoot, "internal", "main.go"),
 			},
 			{
 				name:    "gitignore file is allowed",
@@ -348,54 +328,74 @@ func TestSafeJoin(t *testing.T) {
 				wantErr: resolver.ErrPathEscapesRoot,
 			},
 			{
+				name:    "uppercase dot git config rejected",
+				relPath: ".GIT/config",
+				wantErr: resolver.ErrPathEscapesRoot,
+			},
+			{
+				name:    "nested submodule dot git config rejected",
+				relPath: "submod/.git/config",
+				wantErr: resolver.ErrPathEscapesRoot,
+			},
+			{
+				name:    "nested submodule mixed-case dot git rejected",
+				relPath: "submod/.Git/HEAD",
+				wantErr: resolver.ErrPathEscapesRoot,
+			},
+			{
+				name:    "parent traversal through regular file rejected",
+				relPath: "internal/main.go/../main.go",
+				wantErr: resolver.ErrInvalidPath,
+			},
+			{
+				name:    "child traversal through regular file rejected",
+				relPath: "internal/main.go/child",
+				wantErr: resolver.ErrInvalidPath,
+			},
+			{
+				name:    "dot segment after regular file rejected",
+				relPath: "internal/main.go/.",
+				wantErr: resolver.ErrInvalidPath,
+			},
+			{
+				name:    "parent traversal of missing directory rejected",
+				relPath: "internal/missing/../main.go",
+				wantErr: resolver.ErrInvalidPath,
+			},
+			{
+				name:    "internal file symlink rejected",
+				relPath: "docs/internal-link",
+				wantErr: resolver.ErrSymlinkNotAllowed,
+			},
+			{
+				name:    "internal directory symlink rejected",
+				relPath: "docs/dir-link/main.go",
+				wantErr: resolver.ErrSymlinkNotAllowed,
+			},
+			{
 				name:    "symlink into dot git config rejected",
 				relPath: "docs/git-link",
-				wantErr: resolver.ErrPathEscapesRoot,
+				wantErr: resolver.ErrSymlinkNotAllowed,
 			},
 			{
-				name:    "symlink pointing to root itself rejected",
-				relPath: "docs/root-link",
-				wantErr: resolver.ErrInvalidPath,
-			},
-			{
-				name:    "symlink escape to existing external file",
+				name:    "external symlink rejected",
 				relPath: "docs/escape-dir/secret.txt",
-				wantErr: resolver.ErrPathEscapesRoot,
+				wantErr: resolver.ErrSymlinkNotAllowed,
 			},
 			{
-				name:    "symlink escape to non-existent external file",
-				relPath: "docs/escape-dir/future.txt",
-				wantErr: resolver.ErrPathEscapesRoot,
+				name:    "bounce-back through external symlink rejected",
+				relPath: "docs/escape-dir/../app/internal/main.go",
+				wantErr: resolver.ErrSymlinkNotAllowed,
 			},
 			{
-				name:    "dangling symlink pointing outside root",
+				name:    "dangling symlink rejected",
 				relPath: "docs/dangling-out",
-				wantErr: resolver.ErrPathEscapesRoot,
-			},
-			{
-				name:    "dangling symlink collapsing nonexistent/.. before external symlink",
-				relPath: "docs/dangling-up/escape/secret.txt",
-				wantErr: resolver.ErrInvalidPath,
-			},
-			{
-				name:    "dangling symlink collapsing nonexistent/.. before internal file",
-				relPath: "docs/dangling-up/other.go",
-				wantErr: resolver.ErrInvalidPath,
-			},
-			{
-				name:    "relative dangling symlink inside symlinked directory",
-				relPath: "a/b/c/shortcut/dangling",
-				wantErr: resolver.ErrPathEscapesRoot,
-			},
-			{
-				name:    "chained symlink with parent traversal after escaping symlink",
-				relPath: "docs/s2",
-				wantErr: resolver.ErrPathEscapesRoot,
+				wantErr: resolver.ErrSymlinkNotAllowed,
 			},
 			{
 				name:    "symlink loop rejected",
 				relPath: "docs/loop-a",
-				wantErr: resolver.ErrInvalidPath,
+				wantErr: resolver.ErrSymlinkNotAllowed,
 			},
 		}
 
@@ -408,6 +408,22 @@ func TestSafeJoin(t *testing.T) {
 				}
 				if tc.wantContain != "" && !strings.Contains(joinErr.Error(), tc.wantContain) {
 					t.Errorf("error %q does not contain %q", joinErr.Error(), tc.wantContain)
+				}
+			})
+		}
+
+		for _, absGit := range []string{
+			filepath.Join(root, ".GIT", "config"),
+			filepath.Join(root, "submod", ".git", "config"),
+		} {
+			t.Run("absolute git path omits relative hint: "+filepath.Base(filepath.Dir(absGit)), func(t *testing.T) {
+				t.Parallel()
+				_, joinErr := resolver.SafeJoin(root, absGit)
+				if !errors.Is(joinErr, resolver.ErrAbsolutePath) {
+					t.Fatalf("SafeJoin(%q, %q) error = %v, want ErrAbsolutePath", root, absGit, joinErr)
+				}
+				if strings.Contains(joinErr.Error(), "try ") {
+					t.Errorf("error %q must not suggest relative hint for .git path", joinErr.Error())
 				}
 			})
 		}

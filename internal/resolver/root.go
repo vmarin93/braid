@@ -8,15 +8,15 @@ import (
 	"strings"
 )
 
-const maxSymlinkHops = 40
-
 var (
 	// ErrRootNotFound indicates no .git marker was found while walking upward from startDir.
 	ErrRootNotFound = errors.New("git repository root not found")
 	// ErrAbsolutePath indicates a snippet path was absolute rather than relative to root.
 	ErrAbsolutePath = errors.New("snippet path must be relative to repository root")
-	// ErrPathEscapesRoot indicates a path (lexically or via symlinks) points outside root or into .git.
+	// ErrPathEscapesRoot indicates a path points outside root or into .git metadata.
 	ErrPathEscapesRoot = errors.New("path escapes repository root")
+	// ErrSymlinkNotAllowed indicates a snippet path traverses or targets a symlink inside root.
+	ErrSymlinkNotAllowed = errors.New("symlinks are not allowed in snippet paths")
 	// ErrInvalidPath indicates an empty, malformed, or root-pointing path.
 	ErrInvalidPath = errors.New("invalid path")
 )
@@ -86,9 +86,9 @@ func walkUpForGit(start string) (string, bool, error) {
 	}
 }
 
-// SafeJoin resolves relPath inside root and guarantees the physical target stays strictly
-// inside root (and outside .git), rejecting empty/root paths, all absolute paths, ".."
-// escapes, sibling-prefix tricks, and symlink escapes.
+// SafeJoin resolves relPath inside root and guarantees the target stays strictly inside
+// root (and outside .git), rejecting empty/root paths, absolute paths, ".." escapes,
+// sibling-prefix tricks, non-directory traversal, and all symlinks inside root.
 func SafeJoin(root, relPath string) (string, error) {
 	realRoot, absRoot, err := resolveRoot(root)
 	if err != nil {
@@ -127,8 +127,7 @@ func safeJoinResolved(realRoot, absRoot, relPath string) (string, error) {
 		return "", fmt.Errorf("%w: %q accesses .git metadata", ErrPathEscapesRoot, relPath)
 	}
 
-	// Physical containment check: walk components left-to-right from realRoot so every symlink
-	// (including chains and dangling symlinks) is expanded before any subsequent ".." or segment.
+	// Physical walk from realRoot: reject symlinks, non-directory traversal, and intermediate escapes.
 	realTarget, err := walkConfinedTarget(realRoot, relPath)
 	if err != nil {
 		return "", err
@@ -142,10 +141,10 @@ func safeJoinResolved(realRoot, absRoot, relPath string) (string, error) {
 		return "", fmt.Errorf("%w: %q resolves to repository root, expected a file", ErrInvalidPath, relPath)
 	}
 	if !isContainedRel(realRel) {
-		return "", fmt.Errorf("%w: %q resolves outside root via symlink", ErrPathEscapesRoot, relPath)
+		return "", fmt.Errorf("%w: %q", ErrPathEscapesRoot, relPath)
 	}
 	if isGitInternal(realRel) {
-		return "", fmt.Errorf("%w: %q resolves into .git metadata", ErrPathEscapesRoot, relPath)
+		return "", fmt.Errorf("%w: %q accesses .git metadata", ErrPathEscapesRoot, relPath)
 	}
 
 	return realTarget, nil
@@ -209,38 +208,46 @@ func isContainedRel(rel string) bool {
 }
 
 func isGitInternal(rel string) bool {
-	slash := filepath.ToSlash(rel)
-	return slash == ".git" || strings.HasPrefix(slash, ".git/")
+	for seg := range strings.SplitSeq(filepath.ToSlash(rel), "/") {
+		if strings.EqualFold(seg, ".git") {
+			return true
+		}
+	}
+	return false
 }
 
-// walkConfinedTarget resolves relPath component-by-component starting from canonical realRoot.
-// Walking forward (instead of peeling from the right) prevents dangling-symlink ".." tricks,
-// unexpanded parent directory depth errors, and parked-tail symlink skips.
+// walkConfinedTarget validates relPath component-by-component from canonical realRoot,
+// rejecting any symlink (internal, external, or dangling), .git segment, root escape,
+// or traversal through a non-directory or missing parent.
 func walkConfinedTarget(realRoot, relPath string) (string, error) {
 	cur := realRoot
-	queue := splitPathSegments(relPath)
+	curIsDir := true
 	missing := false
-	hops := 0
 
-	for len(queue) > 0 {
-		seg := queue[0]
-		queue = queue[1:]
+	for _, seg := range splitPathSegments(relPath) {
+		if !missing && !curIsDir {
+			return "", fmt.Errorf("%w: %q traverses through non-directory", ErrInvalidPath, relPath)
+		}
 
-		if seg == "" || seg == "." {
+		if seg == "." {
 			continue
 		}
 
 		if seg == ".." {
 			if missing {
 				// In POSIX, "<nonexistent>/.." cannot legally traverse back into an existing parent.
-				// If we already stepped outside realRoot before hitting the missing component, report escape.
-				if rel, err := filepath.Rel(realRoot, cur); err != nil || !isContainedRel(rel) {
-					return "", fmt.Errorf("%w: %q resolves outside root via symlink", ErrPathEscapesRoot, relPath)
-				}
 				return "", fmt.Errorf("%w: %q traverses parent of missing path", ErrInvalidPath, relPath)
 			}
+			if cur == realRoot {
+				return "", fmt.Errorf("%w: %q", ErrPathEscapesRoot, relPath)
+			}
 			cur = filepath.Dir(cur)
+			curIsDir = true
 			continue
+		}
+
+		if strings.EqualFold(seg, ".git") {
+			return "", fmt.Errorf("%w: %q accesses .git metadata", ErrPathEscapesRoot, relPath)
 		}
 
 		next := filepath.Join(cur, seg)
@@ -259,26 +266,12 @@ func walkConfinedTarget(realRoot, relPath string) (string, error) {
 			return "", fmt.Errorf("stat path component for %q: %w", relPath, err)
 		}
 
-		if info.Mode()&os.ModeSymlink == 0 {
-			cur = next
-			continue
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("%w: %q (reference the target file directly)", ErrSymlinkNotAllowed, relPath)
 		}
 
-		hops++
-		if hops > maxSymlinkHops {
-			return "", fmt.Errorf("%w: too many symlink hops resolving %q", ErrInvalidPath, relPath)
-		}
-
-		linkTarget, err := os.Readlink(next)
-		if err != nil {
-			return "", fmt.Errorf("read symlink for %q: %w", relPath, err)
-		}
-
-		targetSegs := splitPathSegments(linkTarget)
-		if filepath.IsAbs(linkTarget) {
-			cur = pathRootPrefix(linkTarget)
-		}
-		queue = append(targetSegs, queue...)
+		cur = next
+		curIsDir = info.IsDir()
 	}
 
 	return cur, nil
@@ -297,9 +290,4 @@ func splitPathSegments(p string) []string {
 		}
 	}
 	return segs
-}
-
-func pathRootPrefix(absPath string) string {
-	vol := filepath.VolumeName(absPath)
-	return vol + string(filepath.Separator)
 }

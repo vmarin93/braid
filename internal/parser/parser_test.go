@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -17,9 +16,9 @@ func TestParseGoldenSample(t *testing.T) {
 		t.Fatalf("read sample explainer: %v", err)
 	}
 
-	got, err := Parse(src)
-	if err != nil {
-		t.Fatalf("Parse() unexpected error: %v", err)
+	got, valErrs := Parse(src)
+	if len(valErrs) > 0 {
+		t.Fatalf("Parse() unexpected errors: %v", valErrs.Err())
 	}
 
 	want := spec.Document{
@@ -508,9 +507,9 @@ func TestParseValid(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Parse([]byte(tc.src))
-			if err != nil {
-				t.Fatalf("Parse() unexpected error: %v", err)
+			got, valErrs := Parse([]byte(tc.src))
+			if len(valErrs) > 0 {
+				t.Fatalf("Parse() unexpected errors: %v", valErrs.Err())
 			}
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("Parse() mismatch (-want +got):\n%s", diff)
@@ -552,17 +551,9 @@ func TestParseMultiErrorCollection(t *testing.T) {
 		"```",
 	}, "\n")
 
-	doc, err := Parse([]byte(src))
-	if err == nil {
-		t.Fatal("Parse() expected validation errors, got nil")
-	}
-	if diff := cmp.Diff(spec.Document{}, doc); diff != "" {
-		t.Errorf("Parse() on error must return empty Document (-want +got):\n%s", diff)
-	}
-
-	valErrs, ok := errors.AsType[*spec.ValidationErrors](err)
-	if !ok {
-		t.Fatalf("expected *spec.ValidationErrors, got %T: %v", err, err)
+	_, valErrs := Parse([]byte(src))
+	if len(valErrs) == 0 {
+		t.Fatal("Parse() expected validation errors, got none")
 	}
 
 	want := spec.ValidationErrors{
@@ -623,7 +614,7 @@ func TestParseMultiErrorCollection(t *testing.T) {
 		},
 	}
 
-	if diff := cmp.Diff(want, *valErrs); diff != "" {
+	if diff := cmp.Diff(want, valErrs); diff != "" {
 		t.Errorf("ValidationErrors mismatch (-want +got):\n%s", diff)
 	}
 }
@@ -773,24 +764,271 @@ func TestParseBlockErrors(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "YAML anchors and aliases are rejected before expansion",
+			src: strings.Join([]string{
+				"## Chapter",
+				"",
+				"```cards",
+				"items:",
+				"  - &item",
+				"    title: A",
+				"    summary: B",
+				"  - *item",
+				"```",
+			}, "\n"),
+			want: spec.ValidationErrors{{
+				BlockIndex: 1,
+				BlockType:  "cards",
+				Line:       8,
+				Message:    "YAML aliases are not allowed",
+				Hint:       "inline the value directly instead of using YAML anchors/aliases (& and *)",
+			}},
+		},
+		{
+			name: "internal yaml-ignored fields are rejected by KnownFields",
+			src: strings.Join([]string{
+				"```snippet",
+				"file: foo.go",
+				"lines: 1-5",
+				"startline: 1",
+				"endline: 5",
+				"blockindex: 99",
+				"```",
+			}, "\n"),
+			want: spec.ValidationErrors{
+				{
+					BlockIndex: 1,
+					BlockType:  "snippet",
+					Line:       4,
+					Message:    "field startline not found in type spec.SnippetBlock",
+					Hint:       "allowed snippet fields: title, file, lines, highlight, collapsed",
+				},
+				{
+					BlockIndex: 1,
+					BlockType:  "snippet",
+					Line:       5,
+					Message:    "field endline not found in type spec.SnippetBlock",
+					Hint:       "allowed snippet fields: title, file, lines, highlight, collapsed",
+				},
+				{
+					BlockIndex: 1,
+					BlockType:  "snippet",
+					Line:       6,
+					Message:    "field blockindex not found in type spec.SnippetBlock",
+					Hint:       "allowed snippet fields: title, file, lines, highlight, collapsed",
+				},
+			},
+		},
+		{
+			name: "comment-only typed YAML block fails required field validation",
+			src: strings.Join([]string{
+				"## Chapter",
+				"",
+				"```snippet",
+				"# TODO: fill this in",
+				"```",
+			}, "\n"),
+			want: spec.ValidationErrors{
+				{
+					BlockIndex: 1,
+					BlockType:  "snippet",
+					Line:       3,
+					Message:    "file is required",
+					Hint:       "set file to a repository-relative path",
+				},
+				{
+					BlockIndex: 1,
+					BlockType:  "snippet",
+					Line:       3,
+					Message:    "line range is empty",
+					Hint:       `use a 1-based line or ascending range like "42" or "42-78"`,
+				},
+			},
+		},
+		{
+			name: "CRLF document shifts YAML error line accurately",
+			src: strings.Join([]string{
+				"---",
+				"title: CRLF Doc",
+				"---",
+				"",
+				"## Chapter",
+				"",
+				"```chart",
+				"type: bar",
+				"titel: Typo",
+				"items:",
+				"  - label: A",
+				"    value: 1",
+				"```",
+			}, "\r\n"),
+			want: spec.ValidationErrors{{
+				BlockIndex: 1,
+				BlockType:  "chart",
+				Line:       9,
+				Message:    "field titel not found in type spec.ChartBlock",
+				Hint:       "allowed chart fields: type, title, unit, items (item fields: label, value, note)",
+			}},
+		},
+		{
+			name: "typed blocks nested inside lists are rejected with exact lines",
+			src: strings.Join([]string{
+				"---",
+				"title: List Nesting",
+				"---",
+				"",
+				"## Steps",
+				"",
+				"1. Inspect the code:",
+				"",
+				"   ```snippet",
+				"   file: missing.go",
+				"   lines: 1-999",
+				"   ```",
+				"",
+				"   - Deeper bullet:",
+				"",
+				"     ```d2",
+				"     a -> b",
+				"     ```",
+			}, "\n"),
+			want: spec.ValidationErrors{
+				{
+					BlockType: "snippet",
+					Line:      9,
+					Message:   "typed snippet block cannot be nested inside a list",
+					Hint:      "move the snippet fence to top level, unindented outside the list",
+				},
+				{
+					BlockType: "d2",
+					Line:      16,
+					Message:   "typed d2 block cannot be nested inside a list",
+					Hint:      "move the d2 fence to top level, unindented outside the list",
+				},
+			},
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			doc, err := Parse([]byte(tc.src))
-			if err == nil {
-				t.Fatal("Parse() expected error, got nil")
+			_, valErrs := Parse([]byte(tc.src))
+			if len(valErrs) == 0 {
+				t.Fatal("Parse() expected validation errors, got none")
 			}
-			if diff := cmp.Diff(spec.Document{}, doc); diff != "" {
-				t.Errorf("Parse() on error must return empty Document (-want +got):\n%s", diff)
-			}
-			valErrs, ok := errors.AsType[*spec.ValidationErrors](err)
-			if !ok {
-				t.Fatalf("expected *spec.ValidationErrors, got %T: %v", err, err)
-			}
-			if diff := cmp.Diff(tc.want, *valErrs); diff != "" {
+			if diff := cmp.Diff(tc.want, valErrs); diff != "" {
 				t.Errorf("ValidationErrors mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestParsePreservesValidBlocksAlongsideErrors(t *testing.T) {
+	src := strings.Join([]string{
+		"---",
+		"title: Partial",
+		"metrics:",
+		"  - label: Bad",
+		"    value: \"1\"",
+		"    tone: purple",
+		"---",
+		"",
+		"## Chapter",
+		"",
+		"```chart",
+		"type: bar",
+		"titel: Typo",
+		"items:",
+		"  - label: A",
+		"    value: 1",
+		"```",
+		"",
+		"```snippet",
+		"file: internal/spec/blocks.go",
+		"lines: 1-10",
+		"```",
+		"",
+		"```d2",
+		"a -> b",
+		"```",
+	}, "\n")
+
+	gotDoc, gotErrs := Parse([]byte(src))
+
+	wantErrs := spec.ValidationErrors{
+		{
+			BlockType: "frontmatter",
+			Line:      1,
+			Message:   `metric #1: invalid metric tone "purple"`,
+			Hint:      "allowed: neutral, positive, warning, danger (or omit for neutral)",
+		},
+		{
+			BlockIndex: 1,
+			BlockType:  "chart",
+			Line:       13,
+			Message:    "field titel not found in type spec.ChartBlock",
+			Hint:       "allowed chart fields: type, title, unit, items (item fields: label, value, note)",
+		},
+	}
+	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
+		t.Errorf("Parse errors mismatch (-want +got):\n%s", diff)
+	}
+
+	wantDoc := spec.Document{
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "chapter",
+				Title:  "Chapter",
+				Nodes: []spec.Node{
+					&spec.SnippetBlock{
+						BlockIndex: 2,
+						SourceLine: 19,
+						File:       "internal/spec/blocks.go",
+						Lines:      "1-10",
+						StartLine:  1,
+						EndLine:    10,
+					},
+					&spec.DiagramBlock{
+						BlockIndex: 3,
+						SourceLine: 24,
+						Source:     "a -> b\n",
+					},
+				},
+			},
+		},
+	}
+	if diff := cmp.Diff(wantDoc, gotDoc); diff != "" {
+		t.Errorf("Parse doc mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseAllowsNonTypedFencesInListsAndQuotedTypedFences(t *testing.T) {
+	src := strings.Join([]string{
+		"## Examples",
+		"",
+		"- Regular Go fence inside a list:",
+		"",
+		"  ```go",
+		"  fmt.Println(\"ok\")",
+		"  ```",
+		"",
+		"- Quoted typed fence inside a list blockquote:",
+		"",
+		"  > ```snippet",
+		"  > file: example.go",
+		"  > lines: 1-2",
+		"  > ```",
+	}, "\n")
+
+	doc, valErrs := Parse([]byte(src))
+	if len(valErrs) > 0 {
+		t.Fatalf("Parse() unexpected errors: %v", valErrs.Err())
+	}
+	if len(doc.Chapters) != 1 || len(doc.Chapters[0].Nodes) != 1 {
+		t.Fatalf("expected 1 chapter with 1 MarkdownBlock, got %+v", doc.Chapters)
+	}
+	if _, ok := doc.Chapters[0].Nodes[0].(*spec.MarkdownBlock); !ok {
+		t.Fatalf("expected *spec.MarkdownBlock, got %T", doc.Chapters[0].Nodes[0])
 	}
 }

@@ -82,11 +82,11 @@ func (r *FileResolver) ReadSlice(relPath string, startLine, endLine int) (SliceR
 		return SliceResult{}, err
 	}
 
-	displayPath := filepath.ToSlash(filepath.Clean(relPath))
 	openRel, err := filepath.Rel(r.root, resolvedPath)
 	if err != nil {
-		return SliceResult{}, fmt.Errorf("compute open path for %q: %w", displayPath, err)
+		return SliceResult{}, fmt.Errorf("compute open path for %q: %w", relPath, err)
 	}
+	displayPath := filepath.ToSlash(openRel)
 
 	data, err := readConfinedFile(r.root, openRel, displayPath)
 	if err != nil {
@@ -118,9 +118,9 @@ func readConfinedFile(rootDir, openRel, displayPath string) ([]byte, error) {
 	}
 	defer func() { _ = rootHandle.Close() }()
 
-	// Stat before open so FIFOs, sockets, directories, and device nodes are rejected without
-	// blocking or triggering device driver open() side effects.
-	preInfo, err := rootHandle.Stat(openRel)
+	// Lstat before open so symlinks, FIFOs, sockets, directories, and device nodes are rejected
+	// without following links, blocking, or triggering device driver open() side effects.
+	preInfo, err := rootHandle.Lstat(openRel)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("snippet file %q not found: %w", displayPath, err)
@@ -140,13 +140,17 @@ func readConfinedFile(rootDir, openRel, displayPath string) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	// Re-stat the opened file descriptor (fstat) to close the TOCTOU window after pre-open Stat.
+	// Re-stat the opened file descriptor (fstat) and verify it is the exact file Lstat saw,
+	// closing the TOCTOU window against swaps to a symlink, FIFO, or different target.
 	info, err := f.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("stat open snippet file %q: %w", displayPath, err)
 	}
 	if validErr := validateRegularFileInfo(info, displayPath); validErr != nil {
 		return nil, validErr
+	}
+	if !os.SameFile(preInfo, info) {
+		return nil, fmt.Errorf("%w: %q changed while opening", ErrInvalidPath, displayPath)
 	}
 
 	// Cap bytes read even if the file grows between Stat and ReadAll.
@@ -169,6 +173,9 @@ func readConfinedFile(rootDir, openRel, displayPath string) ([]byte, error) {
 }
 
 func validateRegularFileInfo(info os.FileInfo, displayPath string) error {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %q (reference the target file directly)", ErrSymlinkNotAllowed, displayPath)
+	}
 	if info.IsDir() {
 		return fmt.Errorf("%w: %q is a directory", ErrNotRegularFile, displayPath)
 	}

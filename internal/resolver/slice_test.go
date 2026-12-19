@@ -77,9 +77,8 @@ func TestFileResolverReadSlice(t *testing.T) {
 		t.Fatalf("write huge.txt: %v", err)
 	}
 
-	// Internal symlink with no extension pointing to a .go file inside root.
+	// Symlinks inside root (both internal and external) must be rejected.
 	symlink(t, filepath.Join("..", "src", "unix.go"), filepath.Join(root, "docs", "unix-link"))
-	// Escaping symlink pointing outside root.
 	symlink(t, outside, filepath.Join(root, "docs", "escape"))
 
 	r, err := resolver.NewFileResolver(root)
@@ -196,12 +195,12 @@ func TestFileResolverReadSlice(t *testing.T) {
 				},
 			},
 			{
-				name:      "internal symlink preserves display path and resolves filename",
-				relPath:   "docs/unix-link",
+				name:      "redundant parent traversal normalizes to canonical path",
+				relPath:   "docs/../src/unix.go",
 				startLine: 1,
 				endLine:   2,
 				want: resolver.SliceResult{
-					Path:       "docs/unix-link",
+					Path:       "src/unix.go",
 					Filename:   "unix.go",
 					StartLine:  1,
 					EndLine:    2,
@@ -348,11 +347,18 @@ func TestFileResolverReadSlice(t *testing.T) {
 				wantErr:   resolver.ErrPathEscapesRoot,
 			},
 			{
+				name:      "internal symlink rejected",
+				relPath:   "docs/unix-link",
+				startLine: 1,
+				endLine:   1,
+				wantErr:   resolver.ErrSymlinkNotAllowed,
+			},
+			{
 				name:      "escaping symlink rejected",
 				relPath:   "docs/escape/secret.txt",
 				startLine: 1,
 				endLine:   1,
-				wantErr:   resolver.ErrPathEscapesRoot,
+				wantErr:   resolver.ErrSymlinkNotAllowed,
 			},
 			{
 				name:      "dot git config rejected",

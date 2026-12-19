@@ -5,9 +5,26 @@ golangci-lint = "2.16.0"
 gotestsum = "1.13.0"
 lefthook = "2.3.3"
 
+[tasks.fmt]
+description = "Format Go code with gofumpt and goimports via golangci-lint"
+run = "golangci-lint fmt ./..."
+
 [tasks.lint]
-description = "Run golangci-lint across the codebase"
-run = "golangci-lint run ./..."
+description = "Run golangci-lint and verify formatting across the codebase"
+run = """
+golangci-lint run ./...
+if diff="$(golangci-lint fmt --diff ./...)"; then
+  if [ -n "$diff" ]; then
+    printf '%s\n' "$diff" >&2
+    echo "formatting check failed: run 'mise run fmt'" >&2
+    exit 1
+  fi
+else
+  rc=$?
+  [ -n "$diff" ] && printf '%s\n' "$diff" >&2
+  exit "$rc"
+fi
+"""
 
 [tasks.test]
 description = "Run Go tests with race detector"

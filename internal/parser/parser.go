@@ -46,8 +46,11 @@ type typedBlock interface {
 // Parse splits optional frontmatter, groups ## headings into numbered chapters,
 // preserves ordinary Markdown verbatim in MarkdownBlocks, and strictly decodes
 // and validates all typed Braid blocks in a single pass.
-// On any error it returns an empty Document and *spec.ValidationErrors.
-func Parse(src []byte) (spec.Document, error) {
+//
+// Even when validation errors are returned, the returned Document retains all
+// structurally valid chapters and blocks so downstream stages (snippet file-slice
+// resolution and D2 compilation) can validate them in the same pass.
+func Parse(src []byte) (spec.Document, spec.ValidationErrors) {
 	fmRes, fmErrs := SplitFrontmatter(src)
 
 	var errs spec.ValidationErrors
@@ -55,15 +58,13 @@ func Parse(src []byte) (spec.Document, error) {
 		errs.Add(e)
 	}
 
-	doc := spec.Document{
-		Frontmatter: fmRes.Frontmatter,
+	var doc spec.Document
+	if len(fmErrs) == 0 {
+		doc.Frontmatter = fmRes.Frontmatter
 	}
 
 	if len(fmRes.Body) == 0 {
-		if errs.Err() != nil {
-			return spec.Document{}, errs.Err()
-		}
-		return doc, nil
+		return doc, errs
 	}
 
 	w := &bodyWalker{
@@ -75,10 +76,7 @@ func Parse(src []byte) (spec.Document, error) {
 	}
 	w.walk()
 
-	if errs.Err() != nil {
-		return spec.Document{}, errs.Err()
-	}
-	return doc, nil
+	return doc, errs
 }
 
 type bodyWalker struct {
@@ -107,10 +105,41 @@ func (w *bodyWalker) walk() {
 				continue
 			}
 			w.handleTypedBlock(node, lang)
+		case *ast.List:
+			w.rejectNestedTypedBlocks(node)
 		}
 	}
 
 	w.flushMarkdown(len(w.body))
+}
+
+// rejectNestedTypedBlocks flags typed Braid fences indented inside list items so they
+// are never silently left unvalidated as raw Markdown code blocks. Blockquotes and
+// outer non-typed fences (such as ```markdown examples) are intentionally skipped.
+func (w *bodyWalker) rejectNestedTypedBlocks(list *ast.List) {
+	_ = ast.Walk(list, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch node := n.(type) {
+		case *ast.Blockquote:
+			return ast.WalkSkipChildren, nil
+		case *ast.FencedCodeBlock:
+			lang := fencedLanguage(node, w.body)
+			if !isTypedBlock(lang) {
+				return ast.WalkSkipChildren, nil
+			}
+			openLine := w.lines.lineAt(lineStartOffset(w.body, node.Info.Segment.Start))
+			w.errs.Add(spec.ValidationError{
+				BlockType: lang,
+				Line:      openLine,
+				Message:   fmt.Sprintf("typed %s block cannot be nested inside a list", lang),
+				Hint:      fmt.Sprintf("move the %s fence to top level, unindented outside the list", lang),
+			})
+			return ast.WalkSkipChildren, nil
+		}
+		return ast.WalkContinue, nil
+	})
 }
 
 func (w *bodyWalker) handleChapterHeading(h *ast.Heading) {
@@ -347,9 +376,9 @@ func decodeStrictYAML(raw []byte, dst any, cfg yamlDecodeSpec) []spec.Validation
 		}}
 	}
 
-	// Guard against yaml.v3 silently ignoring null mapping keys, null sequence items, and null roots.
-	if nullErrs := checkYAMLNulls(&root, cfg); len(nullErrs) > 0 {
-		return nullErrs
+	// Guard against yaml.v3 alias-bomb amplification and silently ignored null roots/keys/items.
+	if treeErrs := checkDisallowedYAMLNodes(&root, cfg); len(treeErrs) > 0 {
+		return treeErrs
 	}
 
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
@@ -361,7 +390,7 @@ func decodeStrictYAML(raw []byte, dst any, cfg yamlDecodeSpec) []spec.Validation
 	return nil
 }
 
-func checkYAMLNulls(root *yaml.Node, cfg yamlDecodeSpec) []spec.ValidationError {
+func checkDisallowedYAMLNodes(root *yaml.Node, cfg yamlDecodeSpec) []spec.ValidationError {
 	if root == nil || root.Kind != yaml.DocumentNode || len(root.Content) == 0 {
 		return nil
 	}
@@ -377,20 +406,31 @@ func checkYAMLNulls(root *yaml.Node, cfg yamlDecodeSpec) []spec.ValidationError 
 	}
 
 	var errs []spec.ValidationError
-	walkYAMLNulls(doc, cfg, &errs)
+	walkDisallowedYAMLNodes(doc, cfg, &errs)
 	return errs
 }
 
-func walkYAMLNulls(n *yaml.Node, cfg yamlDecodeSpec, errs *[]spec.ValidationError) {
+func walkDisallowedYAMLNodes(n *yaml.Node, cfg yamlDecodeSpec, errs *[]spec.ValidationError) {
 	if n == nil {
 		return
 	}
 	switch n.Kind {
+	case yaml.AliasNode:
+		*errs = append(*errs, spec.ValidationError{
+			BlockIndex: cfg.blockIndex,
+			BlockType:  cfg.blockType,
+			Line:       shiftedYAMLLine(n.Line, cfg.openLine),
+			Message:    "YAML aliases are not allowed",
+			Hint:       "inline the value directly instead of using YAML anchors/aliases (& and *)",
+		})
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			key := n.Content[i]
 			val := n.Content[i+1]
-			if isYAMLNullNode(key) {
+			switch {
+			case key.Kind == yaml.AliasNode:
+				walkDisallowedYAMLNodes(key, cfg, errs)
+			case isYAMLNullNode(key):
 				*errs = append(*errs, spec.ValidationError{
 					BlockIndex: cfg.blockIndex,
 					BlockType:  cfg.blockType,
@@ -398,12 +438,17 @@ func walkYAMLNulls(n *yaml.Node, cfg yamlDecodeSpec, errs *[]spec.ValidationErro
 					Message:    "null YAML mapping key is not allowed",
 					Hint:       cfg.fieldHint,
 				})
+			default:
+				walkDisallowedYAMLNodes(key, cfg, errs)
 			}
-			walkYAMLNulls(val, cfg, errs)
+			walkDisallowedYAMLNodes(val, cfg, errs)
 		}
 	case yaml.SequenceNode:
 		for _, item := range n.Content {
-			if isYAMLNullNode(item) {
+			switch {
+			case item.Kind == yaml.AliasNode:
+				walkDisallowedYAMLNodes(item, cfg, errs)
+			case isYAMLNullNode(item):
 				*errs = append(*errs, spec.ValidationError{
 					BlockIndex: cfg.blockIndex,
 					BlockType:  cfg.blockType,
@@ -411,22 +456,16 @@ func walkYAMLNulls(n *yaml.Node, cfg yamlDecodeSpec, errs *[]spec.ValidationErro
 					Message:    "null list item is not allowed",
 					Hint:       "remove empty list entries (such as a bare '-' or 'null')",
 				})
-				continue
+			default:
+				walkDisallowedYAMLNodes(item, cfg, errs)
 			}
-			walkYAMLNulls(item, cfg, errs)
 		}
-	case yaml.DocumentNode, yaml.ScalarNode, yaml.AliasNode:
+	case yaml.DocumentNode, yaml.ScalarNode:
 	}
 }
 
 func isYAMLNullNode(n *yaml.Node) bool {
-	if n == nil {
-		return false
-	}
-	if n.Kind == yaml.AliasNode && n.Alias != nil {
-		n = n.Alias
-	}
-	return n.Kind == yaml.ScalarNode && n.Tag == "!!null"
+	return n != nil && n.Kind == yaml.ScalarNode && n.Tag == "!!null"
 }
 
 func shiftedYAMLLine(yamlLine, openLine int) int {
