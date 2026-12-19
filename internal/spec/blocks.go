@@ -7,11 +7,12 @@ import (
 	"strings"
 )
 
-// ParseLineRange parses a 1-based single line ("42") or inclusive range ("54-72").
+// ParseLineRange parses a 1-based single line ("42") or inclusive range ("54-72")
+// and returns (start, end, nil).
 func ParseLineRange(raw string) (int, int, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return 0, 0, fmt.Errorf("line range is empty (expected e.g. \"42\" or \"42-78\")")
+		return 0, 0, fmt.Errorf("line range is empty")
 	}
 
 	left, right, hasDash := strings.Cut(trimmed, "-")
@@ -39,16 +40,18 @@ func ParseLineRange(raw string) (int, int, error) {
 }
 
 func parsePositiveLine(part, raw string) (int, error) {
-	n, err := strconv.Atoi(strings.TrimSpace(part))
-	if err != nil || n < 1 {
-		return 0, fmt.Errorf("invalid line range %q (expected 1-based line or range like \"42\" or \"42-78\")", raw)
+	// ParseUint rejects leading '+' and '-' so relative-looking syntax like "5-+10" fails loudly.
+	n, err := strconv.ParseUint(strings.TrimSpace(part), 10, 0)
+	if err != nil || n < 1 || n > math.MaxInt {
+		return 0, fmt.Errorf("invalid line range %q", raw)
 	}
-	return n, nil
+	return int(n), nil
 }
 
 // MarkdownBlock holds standard Markdown prose, tables, lists, or normal fenced code.
 type MarkdownBlock struct {
-	Source string
+	BlockMeta `yaml:"-"`
+	Source    string
 }
 
 func (*MarkdownBlock) node()             {}
@@ -56,7 +59,8 @@ func (*MarkdownBlock) BlockType() string { return "markdown" }
 
 // DiagramBlock holds raw D2 diagram source compiled into an inline SVG.
 type DiagramBlock struct {
-	Source string
+	BlockMeta `yaml:"-"`
+	Source    string
 }
 
 func (*DiagramBlock) node()             {}
@@ -64,7 +68,10 @@ func (*DiagramBlock) BlockType() string { return "d2" }
 
 func (b *DiagramBlock) Validate() []ValidationError {
 	if b == nil {
-		return nil
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
 	}
 	if strings.TrimSpace(b.Source) == "" {
 		return []ValidationError{{
@@ -78,17 +85,18 @@ func (b *DiagramBlock) Validate() []ValidationError {
 
 // ChartBlock renders a pure-CSS bar, stacked-bar, or donut chart.
 type ChartBlock struct {
-	Type  ChartType   `yaml:"type"`
-	Title string      `yaml:"title"`
-	Unit  string      `yaml:"unit"`
-	Items []ChartItem `yaml:"items"`
+	BlockMeta `yaml:"-"`
+	Type      ChartType   `yaml:"type"`
+	Title     string      `yaml:"title"`
+	Unit      string      `yaml:"unit"`
+	Items     []ChartItem `yaml:"items"`
 }
 
 // ChartItem is a single labeled data point inside a ChartBlock.
 type ChartItem struct {
-	Label string  `yaml:"label"`
-	Value float64 `yaml:"value"`
-	Note  string  `yaml:"note"`
+	Label string   `yaml:"label"`
+	Value *float64 `yaml:"value"`
+	Note  string   `yaml:"note"`
 }
 
 func (*ChartBlock) node()             {}
@@ -96,7 +104,10 @@ func (*ChartBlock) BlockType() string { return "chart" }
 
 func (b *ChartBlock) Validate() []ValidationError {
 	if b == nil {
-		return nil
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
 	}
 
 	var errs []ValidationError
@@ -105,7 +116,8 @@ func (b *ChartBlock) Validate() []ValidationError {
 	if err != nil {
 		errs = append(errs, ValidationError{
 			BlockType: b.BlockType(),
-			Message:   err.Error(),
+			Message:   fmt.Sprintf("invalid chart type %q", b.Type),
+			Hint:      "allowed: " + allowedChartTypes,
 		})
 	} else {
 		b.Type = parsed
@@ -129,7 +141,16 @@ func (b *ChartBlock) Validate() []ValidationError {
 				Hint:      fmt.Sprintf("add a label to item #%d", num),
 			})
 		}
-		if math.IsNaN(item.Value) || math.IsInf(item.Value, 0) || item.Value < 0 {
+		if item.Value == nil {
+			errs = append(errs, ValidationError{
+				BlockType: b.BlockType(),
+				Message:   fmt.Sprintf("item #%d: value is required", num),
+				Hint:      fmt.Sprintf("set a non-negative numeric value on item #%d", num),
+			})
+			continue
+		}
+		v := *item.Value
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || math.Signbit(v) {
 			errs = append(errs, ValidationError{
 				BlockType: b.BlockType(),
 				Message:   fmt.Sprintf("item #%d: value must be a finite number >= 0", num),
@@ -143,8 +164,9 @@ func (b *ChartBlock) Validate() []ValidationError {
 
 // CardsBlock renders a concept/component glossary grid.
 type CardsBlock struct {
-	Title string     `yaml:"title"`
-	Items []CardItem `yaml:"items"`
+	BlockMeta `yaml:"-"`
+	Title     string     `yaml:"title"`
+	Items     []CardItem `yaml:"items"`
 }
 
 // CardItem describes one component, type, or concept in a CardsBlock.
@@ -161,7 +183,10 @@ func (*CardsBlock) BlockType() string { return "cards" }
 
 func (b *CardsBlock) Validate() []ValidationError {
 	if b == nil {
-		return nil
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
 	}
 
 	var errs []ValidationError
@@ -191,6 +216,15 @@ func (b *CardsBlock) Validate() []ValidationError {
 				Hint:      fmt.Sprintf("add a summary to item #%d", num),
 			})
 		}
+		for j, tag := range item.Tags {
+			if strings.TrimSpace(tag) == "" {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("item #%d: tag #%d is empty", num, j+1),
+					Hint:      fmt.Sprintf("remove empty tags or provide a label on item #%d", num),
+				})
+			}
+		}
 	}
 
 	return errs
@@ -198,8 +232,9 @@ func (b *CardsBlock) Validate() []ValidationError {
 
 // StepsBlock renders a numbered execution flow or lifecycle timeline.
 type StepsBlock struct {
-	Title string     `yaml:"title"`
-	Items []StepItem `yaml:"items"`
+	BlockMeta `yaml:"-"`
+	Title     string     `yaml:"title"`
+	Items     []StepItem `yaml:"items"`
 }
 
 // StepItem is a single ordered step inside a StepsBlock.
@@ -214,7 +249,10 @@ func (*StepsBlock) BlockType() string { return "steps" }
 
 func (b *StepsBlock) Validate() []ValidationError {
 	if b == nil {
-		return nil
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
 	}
 
 	var errs []ValidationError
@@ -251,9 +289,10 @@ func (b *StepsBlock) Validate() []ValidationError {
 
 // CalloutBlock highlights a quirk, trade-off, tip, or risk wired to the CSS severity filter.
 type CalloutBlock struct {
-	Severity CalloutSeverity `yaml:"severity"`
-	Title    string          `yaml:"title"`
-	Body     string          `yaml:"body"`
+	BlockMeta `yaml:"-"`
+	Severity  CalloutSeverity `yaml:"severity"`
+	Title     string          `yaml:"title"`
+	Body      string          `yaml:"body"`
 }
 
 func (*CalloutBlock) node()             {}
@@ -261,7 +300,10 @@ func (*CalloutBlock) BlockType() string { return "callout" }
 
 func (b *CalloutBlock) Validate() []ValidationError {
 	if b == nil {
-		return nil
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
 	}
 
 	var errs []ValidationError
@@ -270,7 +312,8 @@ func (b *CalloutBlock) Validate() []ValidationError {
 	if err != nil {
 		errs = append(errs, ValidationError{
 			BlockType: b.BlockType(),
-			Message:   err.Error(),
+			Message:   fmt.Sprintf("invalid callout severity %q", b.Severity),
+			Hint:      "allowed: " + allowedCalloutSeverities,
 		})
 	} else {
 		b.Severity = parsed
@@ -296,6 +339,7 @@ func (b *CalloutBlock) Validate() []ValidationError {
 
 // SnippetBlock references a line slice of a real source file resolved from disk during rendering.
 type SnippetBlock struct {
+	BlockMeta `yaml:"-"`
 	Title     string `yaml:"title"`
 	File      string `yaml:"file"`
 	Lines     string `yaml:"lines"`
@@ -313,17 +357,27 @@ func (*SnippetBlock) BlockType() string { return "snippet" }
 
 func (b *SnippetBlock) Validate() []ValidationError {
 	if b == nil {
-		return nil
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
 	}
+
+	// Clear derived bounds up front so failed re-validation never leaves stale line numbers.
+	b.StartLine = 0
+	b.EndLine = 0
 
 	var errs []ValidationError
 
-	if strings.TrimSpace(b.File) == "" {
+	trimmedFile := strings.TrimSpace(b.File)
+	if trimmedFile == "" {
 		errs = append(errs, ValidationError{
 			BlockType: b.BlockType(),
 			Message:   "file is required",
 			Hint:      "set file to a repository-relative path",
 		})
+	} else {
+		b.File = trimmedFile
 	}
 
 	start, end, err := ParseLineRange(b.Lines)
@@ -331,21 +385,53 @@ func (b *SnippetBlock) Validate() []ValidationError {
 		errs = append(errs, ValidationError{
 			BlockType: b.BlockType(),
 			Message:   err.Error(),
+			Hint:      `use a 1-based line or ascending range like "42" or "42-78"`,
 		})
-		return errs
 	}
 
-	b.StartLine = start
-	b.EndLine = end
-
+	seen := make(map[int]bool, len(b.Highlight))
 	for _, line := range b.Highlight {
-		if line < start || line > end {
+		if seen[line] {
 			errs = append(errs, ValidationError{
 				BlockType: b.BlockType(),
-				Message:   fmt.Sprintf("highlight line %d is outside snippet range %d-%d", line, start, end),
-				Hint:      fmt.Sprintf("use line numbers between %d and %d", start, end),
+				Message:   fmt.Sprintf("highlight line %d is listed more than once", line),
+				Hint:      fmt.Sprintf("remove duplicate line %d from highlight", line),
 			})
+			continue
 		}
+		seen[line] = true
+
+		if err != nil {
+			if line < 1 {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("highlight line %d must be >= 1", line),
+					Hint:      "use 1-based line numbers inside the snippet range",
+				})
+			}
+			continue
+		}
+
+		if line < start || line > end {
+			if start == end {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("highlight line %d does not match snippet line %d", line, start),
+					Hint:      fmt.Sprintf("use line %d or remove it from highlight", start),
+				})
+			} else {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("highlight line %d is outside snippet range %d-%d", line, start, end),
+					Hint:      fmt.Sprintf("use line numbers between %d and %d", start, end),
+				})
+			}
+		}
+	}
+
+	if len(errs) == 0 {
+		b.StartLine = start
+		b.EndLine = end
 	}
 
 	return errs

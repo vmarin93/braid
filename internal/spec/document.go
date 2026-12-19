@@ -13,6 +13,13 @@ type Node interface {
 	BlockType() string
 }
 
+// BlockMeta tracks a block's position in the source Markdown file so downstream
+// renderers (D2 compilation, snippet file resolution) can report exact locations.
+type BlockMeta struct {
+	BlockIndex int `yaml:"-"`
+	SourceLine int `yaml:"-"`
+}
+
 // Document is the validated, structured representation of a Braid Markdown file.
 type Document struct {
 	Frontmatter Frontmatter
@@ -75,8 +82,8 @@ func (f *Frontmatter) Validate() []ValidationError {
 			if err != nil {
 				errs = append(errs, ValidationError{
 					BlockType: "frontmatter",
-					Message:   fmt.Sprintf("metric #%d: %v", num, err),
-					Hint:      "omit tone to default to neutral",
+					Message:   fmt.Sprintf("metric #%d: invalid metric tone %q", num, m.Tone),
+					Hint:      fmt.Sprintf("allowed: %s (or omit for %s)", allowedMetricTones, MetricToneNeutral),
 				})
 			} else {
 				m.Tone = parsed

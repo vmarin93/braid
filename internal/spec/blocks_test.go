@@ -2,6 +2,8 @@ package spec_test
 
 import (
 	"math"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -15,18 +17,49 @@ func TestNodeBlockTypes(t *testing.T) {
 		want string
 	}{
 		{node: &spec.MarkdownBlock{}, want: "markdown"},
-		{node: &spec.DiagramBlock{}, want: "d2"},
+		{node: &spec.DiagramBlock{BlockMeta: spec.BlockMeta{BlockIndex: 1, SourceLine: 25}}, want: "d2"},
 		{node: &spec.ChartBlock{}, want: "chart"},
 		{node: &spec.CardsBlock{}, want: "cards"},
 		{node: &spec.StepsBlock{}, want: "steps"},
 		{node: &spec.CalloutBlock{}, want: "callout"},
-		{node: &spec.SnippetBlock{}, want: "snippet"},
+		{node: &spec.SnippetBlock{BlockMeta: spec.BlockMeta{BlockIndex: 4, SourceLine: 68}}, want: "snippet"},
 	}
 
 	for _, tc := range tests {
 		if got := tc.node.BlockType(); got != tc.want {
 			t.Errorf("%T.BlockType() = %q, want %q", tc.node, got, tc.want)
 		}
+	}
+}
+
+func TestNilReceivers(t *testing.T) {
+	if got := (*spec.Frontmatter)(nil).Validate(); got != nil {
+		t.Errorf("(*Frontmatter)(nil).Validate() = %v, want nil", got)
+	}
+
+	tests := []struct {
+		name      string
+		validate  func() []spec.ValidationError
+		blockType string
+	}{
+		{name: "DiagramBlock", validate: (*spec.DiagramBlock)(nil).Validate, blockType: "d2"},
+		{name: "ChartBlock", validate: (*spec.ChartBlock)(nil).Validate, blockType: "chart"},
+		{name: "CardsBlock", validate: (*spec.CardsBlock)(nil).Validate, blockType: "cards"},
+		{name: "StepsBlock", validate: (*spec.StepsBlock)(nil).Validate, blockType: "steps"},
+		{name: "CalloutBlock", validate: (*spec.CalloutBlock)(nil).Validate, blockType: "callout"},
+		{name: "SnippetBlock", validate: (*spec.SnippetBlock)(nil).Validate, blockType: "snippet"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			want := []spec.ValidationError{{
+				BlockType: tc.blockType,
+				Message:   "block is nil",
+			}}
+			if diff := cmp.Diff(want, tc.validate()); diff != "" {
+				t.Errorf("nil %s.Validate() mismatch (-want +got):\n%s", tc.name, diff)
+			}
+		})
 	}
 }
 
@@ -42,40 +75,41 @@ func TestFrontmatterValidate(t *testing.T) {
 			fm:   spec.Frontmatter{},
 		},
 		{
-			name: "defaults omitted tone to neutral and normalizes case",
+			name: "defaults empty or whitespace tone to neutral and normalizes case",
 			fm: spec.Frontmatter{
 				Title: "Invoice Walkthrough",
 				Metrics: []spec.Metric{
 					{Label: "Size", Value: "81 LOC"},
+					{Label: "Scope", Value: "1 file", Tone: "   "},
 					{Label: "Drift", Value: "±1¢", Tone: "  WARNING "},
 				},
 			},
-			wantTones: []spec.MetricTone{spec.MetricToneNeutral, spec.MetricToneWarning},
+			wantTones: []spec.MetricTone{spec.MetricToneNeutral, spec.MetricToneNeutral, spec.MetricToneWarning},
 		},
 		{
-			name: "collects all errors across metrics in one pass",
+			name: "collects all errors across multiple metrics in one pass",
 			fm: spec.Frontmatter{
 				Metrics: []spec.Metric{
-					{Label: " ", Value: "", Tone: "loud"},
 					{Label: "Concurrency", Value: "Unsafe", Tone: spec.MetricToneDanger},
+					{Label: " ", Value: "", Tone: "loud"},
 				},
 			},
-			wantTones: []spec.MetricTone{"loud", spec.MetricToneDanger},
+			wantTones: []spec.MetricTone{spec.MetricToneDanger, "loud"},
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "frontmatter",
-					Message:   "metric #1: label is required",
-					Hint:      "add a short label to metric #1",
+					Message:   "metric #2: label is required",
+					Hint:      "add a short label to metric #2",
 				},
 				{
 					BlockType: "frontmatter",
-					Message:   "metric #1: value is required",
-					Hint:      "add a display value to metric #1",
+					Message:   "metric #2: value is required",
+					Hint:      "add a display value to metric #2",
 				},
 				{
 					BlockType: "frontmatter",
-					Message:   `metric #1: invalid metric tone "loud" (allowed: neutral, positive, warning, danger)`,
-					Hint:      "omit tone to default to neutral",
+					Message:   `metric #2: invalid metric tone "loud"`,
+					Hint:      "allowed: neutral, positive, warning, danger (or omit for neutral)",
 				},
 			},
 		},
@@ -84,6 +118,8 @@ func TestFrontmatterValidate(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			fm := tc.fm
+			fm.Metrics = slices.Clone(tc.fm.Metrics)
+
 			gotErrs := fm.Validate()
 			if diff := cmp.Diff(tc.wantErrs, gotErrs); diff != "" {
 				t.Errorf("Frontmatter.Validate() mismatch (-want +got):\n%s", diff)
@@ -104,33 +140,42 @@ func TestFrontmatterValidate(t *testing.T) {
 
 func TestParseLineRange(t *testing.T) {
 	tests := []struct {
-		name      string
-		raw       string
-		wantStart int
-		wantEnd   int
-		wantErr   bool
+		name          string
+		raw           string
+		wantStart     int
+		wantEnd       int
+		wantErrSubstr string
 	}{
 		{name: "single line", raw: "42", wantStart: 42, wantEnd: 42},
 		{name: "inclusive range", raw: "54-72", wantStart: 54, wantEnd: 72},
 		{name: "same start and end", raw: "10-10", wantStart: 10, wantEnd: 10},
 		{name: "trims surrounding whitespace", raw: " 12 - 20 ", wantStart: 12, wantEnd: 20},
-		{name: "empty string", raw: "", wantErr: true},
-		{name: "whitespace only", raw: "   ", wantErr: true},
-		{name: "zero line", raw: "0", wantErr: true},
-		{name: "zero start in range", raw: "0-5", wantErr: true},
-		{name: "negative line", raw: "-5", wantErr: true},
-		{name: "missing end", raw: "5-", wantErr: true},
-		{name: "extra dashes", raw: "1-2-3", wantErr: true},
-		{name: "non-numeric", raw: "abc", wantErr: true},
-		{name: "reversed range", raw: "72-54", wantErr: true},
+		{name: "empty string", raw: "", wantErrSubstr: "line range is empty"},
+		{name: "whitespace only", raw: "   ", wantErrSubstr: "line range is empty"},
+		{name: "zero line", raw: "0", wantErrSubstr: `invalid line range "0"`},
+		{name: "zero range", raw: "0-0", wantErrSubstr: `invalid line range "0-0"`},
+		{name: "zero start in range", raw: "0-5", wantErrSubstr: `invalid line range "0-5"`},
+		{name: "negative line", raw: "-5", wantErrSubstr: `invalid line range "-5"`},
+		{name: "leading plus sign", raw: "+42", wantErrSubstr: `invalid line range "+42"`},
+		{name: "plus sign on end", raw: "5-+10", wantErrSubstr: `invalid line range "5-+10"`},
+		{name: "plus signs on both sides", raw: "+1-+5", wantErrSubstr: `invalid line range "+1-+5"`},
+		{name: "double dash", raw: "5--10", wantErrSubstr: `invalid line range "5--10"`},
+		{name: "missing end", raw: "5-", wantErrSubstr: `invalid line range "5-"`},
+		{name: "extra dashes", raw: "1-2-3", wantErrSubstr: `invalid line range "1-2-3"`},
+		{name: "non-numeric", raw: "abc", wantErrSubstr: `invalid line range "abc"`},
+		{name: "integer overflow", raw: "99999999999999999999999", wantErrSubstr: `invalid line range "99999999999999999999999"`},
+		{name: "reversed range", raw: "72-54", wantErrSubstr: "end line 54 is before start line 72"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			gotStart, gotEnd, err := spec.ParseLineRange(tc.raw)
-			if tc.wantErr {
+			if tc.wantErrSubstr != "" {
 				if err == nil {
-					t.Fatalf("ParseLineRange(%q) error = nil, want error", tc.raw)
+					t.Fatalf("ParseLineRange(%q) error = nil, want error containing %q", tc.raw, tc.wantErrSubstr)
+				}
+				if !strings.Contains(err.Error(), tc.wantErrSubstr) {
+					t.Errorf("ParseLineRange(%q) error = %q, want substring %q", tc.raw, err.Error(), tc.wantErrSubstr)
 				}
 				return
 			}
@@ -183,27 +228,28 @@ func TestChartBlockValidate(t *testing.T) {
 		wantErrs []spec.ValidationError
 	}{
 		{
-			name: "valid and normalizes chart type",
+			name: "valid with explicit zero and normalized chart type",
 			block: spec.ChartBlock{
 				Type:  " Stacked-Bar ",
 				Title: "Invoice Composition",
 				Items: []spec.ChartItem{
-					{Label: "Net", Value: 9000},
-					{Label: "Tax", Value: 0},
+					{Label: "Net", Value: new(9000.0)},
+					{Label: "Tax", Value: new(0.0)},
 				},
 			},
 			wantType: spec.ChartTypeStackedBar,
 		},
 		{
-			name: "invalid type and empty items reported together",
+			name: "omitted type and empty items reported together",
 			block: spec.ChartBlock{
-				Type: "pie",
+				Type: "",
 			},
-			wantType: "pie",
+			wantType: "",
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "chart",
-					Message:   `invalid chart type "pie" (allowed: bar, stacked-bar, donut)`,
+					Message:   `invalid chart type ""`,
+					Hint:      "allowed: bar, stacked-bar, donut",
 				},
 				{
 					BlockType: "chart",
@@ -213,17 +259,25 @@ func TestChartBlockValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "rejects empty label and invalid numbers",
+			name: "invalid type plus invalid items collected together",
 			block: spec.ChartBlock{
-				Type: spec.ChartTypeBar,
+				Type: "pie",
 				Items: []spec.ChartItem{
-					{Label: "", Value: -1},
-					{Label: "BadNaN", Value: math.NaN()},
-					{Label: "BadInf", Value: math.Inf(1)},
+					{Label: "  ", Value: nil},
+					{Label: "Neg", Value: new(-1.0)},
+					{Label: "NegZero", Value: new(math.Copysign(0, -1))},
+					{Label: "BadNaN", Value: new(math.NaN())},
+					{Label: "BadPosInf", Value: new(math.Inf(1))},
+					{Label: "BadNegInf", Value: new(math.Inf(-1))},
 				},
 			},
-			wantType: spec.ChartTypeBar,
+			wantType: "pie",
 			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "chart",
+					Message:   `invalid chart type "pie"`,
+					Hint:      "allowed: bar, stacked-bar, donut",
+				},
 				{
 					BlockType: "chart",
 					Message:   "item #1: label is required",
@@ -231,7 +285,7 @@ func TestChartBlockValidate(t *testing.T) {
 				},
 				{
 					BlockType: "chart",
-					Message:   "item #1: value must be a finite number >= 0",
+					Message:   "item #1: value is required",
 					Hint:      "set a non-negative numeric value on item #1",
 				},
 				{
@@ -243,6 +297,21 @@ func TestChartBlockValidate(t *testing.T) {
 					BlockType: "chart",
 					Message:   "item #3: value must be a finite number >= 0",
 					Hint:      "set a non-negative numeric value on item #3",
+				},
+				{
+					BlockType: "chart",
+					Message:   "item #4: value must be a finite number >= 0",
+					Hint:      "set a non-negative numeric value on item #4",
+				},
+				{
+					BlockType: "chart",
+					Message:   "item #5: value must be a finite number >= 0",
+					Hint:      "set a non-negative numeric value on item #5",
+				},
+				{
+					BlockType: "chart",
+					Message:   "item #6: value must be a finite number >= 0",
+					Hint:      "set a non-negative numeric value on item #6",
 				},
 			},
 		},
@@ -268,11 +337,11 @@ func TestCardsBlockValidate(t *testing.T) {
 		wantErrs []spec.ValidationError
 	}{
 		{
-			name: "valid cards",
+			name: "valid cards with tags",
 			block: spec.CardsBlock{
 				Title: "Core Types",
 				Items: []spec.CardItem{
-					{Title: "LineItem", Summary: "Single billable SKU"},
+					{Title: "LineItem", Summary: "Single billable SKU", Tags: []string{"input", "money"}},
 				},
 			},
 		},
@@ -286,20 +355,28 @@ func TestCardsBlockValidate(t *testing.T) {
 			}},
 		},
 		{
-			name: "missing item title and summary",
+			name: "multi-item errors including blank tags",
 			block: spec.CardsBlock{
-				Items: []spec.CardItem{{Title: "", Summary: " "}},
+				Items: []spec.CardItem{
+					{Title: "LineItem", Summary: "Valid", Tags: []string{"input", "  "}},
+					{Title: "", Summary: " "},
+				},
 			},
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "cards",
-					Message:   "item #1: title is required",
-					Hint:      "add a title to item #1",
+					Message:   "item #1: tag #2 is empty",
+					Hint:      "remove empty tags or provide a label on item #1",
 				},
 				{
 					BlockType: "cards",
-					Message:   "item #1: summary is required",
-					Hint:      "add a summary to item #1",
+					Message:   "item #2: title is required",
+					Hint:      "add a title to item #2",
+				},
+				{
+					BlockType: "cards",
+					Message:   "item #2: summary is required",
+					Hint:      "add a summary to item #2",
 				},
 			},
 		},
@@ -340,20 +417,23 @@ func TestStepsBlockValidate(t *testing.T) {
 			}},
 		},
 		{
-			name: "missing item title and detail",
+			name: "missing fields on second step",
 			block: spec.StepsBlock{
-				Items: []spec.StepItem{{Title: " ", Detail: ""}},
+				Items: []spec.StepItem{
+					{Title: "Check cache", Detail: "Look up key"},
+					{Title: " ", Detail: ""},
+				},
 			},
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "steps",
-					Message:   "item #1: title is required",
-					Hint:      "add a title to item #1",
+					Message:   "item #2: title is required",
+					Hint:      "add a title to item #2",
 				},
 				{
 					BlockType: "steps",
-					Message:   "item #1: detail is required",
-					Hint:      "add a detail explanation to item #1",
+					Message:   "item #2: detail is required",
+					Hint:      "add a detail explanation to item #2",
 				},
 			},
 		},
@@ -394,7 +474,8 @@ func TestCalloutBlockValidate(t *testing.T) {
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "callout",
-					Message:   `invalid callout severity "critical" (allowed: info, tip, warning, danger)`,
+					Message:   `invalid callout severity "critical"`,
+					Hint:      "allowed: info, tip, warning, danger",
 				},
 				{
 					BlockType: "callout",
@@ -427,18 +508,20 @@ func TestSnippetBlockValidate(t *testing.T) {
 	tests := []struct {
 		name      string
 		block     spec.SnippetBlock
+		wantFile  string
 		wantStart int
 		wantEnd   int
 		wantErrs  []spec.ValidationError
 	}{
 		{
-			name: "valid range populates StartLine and EndLine",
+			name: "valid range trims file and populates StartLine and EndLine",
 			block: spec.SnippetBlock{
 				Title:     "Per-line loop",
-				File:      "testdata/sample-src/invoice.go",
+				File:      "  testdata/sample-src/invoice.go  ",
 				Lines:     "54-72",
 				Highlight: []int{54, 61, 72},
 			},
+			wantFile:  "testdata/sample-src/invoice.go",
 			wantStart: 54,
 			wantEnd:   72,
 		},
@@ -449,15 +532,22 @@ func TestSnippetBlockValidate(t *testing.T) {
 				Lines:     "80",
 				Highlight: []int{80},
 			},
+			wantFile:  "testdata/sample-src/invoice.go",
 			wantStart: 80,
 			wantEnd:   80,
 		},
 		{
-			name: "missing file and invalid lines reported together",
+			name: "empty lines and non-positive highlight caught together",
 			block: spec.SnippetBlock{
-				File:  " ",
-				Lines: "72-54",
+				File:      " ",
+				Lines:     "",
+				Highlight: []int{0, -1, 0},
+				StartLine: 10,
+				EndLine:   20,
 			},
+			wantFile:  " ",
+			wantStart: 0,
+			wantEnd:   0,
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "snippet",
@@ -466,20 +556,42 @@ func TestSnippetBlockValidate(t *testing.T) {
 				},
 				{
 					BlockType: "snippet",
-					Message:   `invalid line range "72-54": end line 54 is before start line 72`,
+					Message:   "line range is empty",
+					Hint:      `use a 1-based line or ascending range like "42" or "42-78"`,
+				},
+				{
+					BlockType: "snippet",
+					Message:   "highlight line 0 must be >= 1",
+					Hint:      "use 1-based line numbers inside the snippet range",
+				},
+				{
+					BlockType: "snippet",
+					Message:   "highlight line -1 must be >= 1",
+					Hint:      "use 1-based line numbers inside the snippet range",
+				},
+				{
+					BlockType: "snippet",
+					Message:   "highlight line 0 is listed more than once",
+					Hint:      "remove duplicate line 0 from highlight",
 				},
 			},
 		},
 		{
-			name: "highlight lines outside range",
+			name: "missing file plus out-of-range and duplicate highlights leave bounds cleared",
 			block: spec.SnippetBlock{
-				File:      "testdata/sample-src/invoice.go",
+				File:      "",
 				Lines:     "54-72",
-				Highlight: []int{53, 60, 73},
+				Highlight: []int{53, 60, 60, 73},
 			},
-			wantStart: 54,
-			wantEnd:   72,
+			wantFile:  "",
+			wantStart: 0,
+			wantEnd:   0,
 			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "snippet",
+					Message:   "file is required",
+					Hint:      "set file to a repository-relative path",
+				},
 				{
 					BlockType: "snippet",
 					Message:   "highlight line 53 is outside snippet range 54-72",
@@ -487,8 +599,31 @@ func TestSnippetBlockValidate(t *testing.T) {
 				},
 				{
 					BlockType: "snippet",
+					Message:   "highlight line 60 is listed more than once",
+					Hint:      "remove duplicate line 60 from highlight",
+				},
+				{
+					BlockType: "snippet",
 					Message:   "highlight line 73 is outside snippet range 54-72",
 					Hint:      "use line numbers between 54 and 72",
+				},
+			},
+		},
+		{
+			name: "single-line snippet highlight mismatch uses singular wording",
+			block: spec.SnippetBlock{
+				File:      "testdata/sample-src/invoice.go",
+				Lines:     "80",
+				Highlight: []int{79},
+			},
+			wantFile:  "testdata/sample-src/invoice.go",
+			wantStart: 0,
+			wantEnd:   0,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "snippet",
+					Message:   "highlight line 79 does not match snippet line 80",
+					Hint:      "use line 80 or remove it from highlight",
 				},
 			},
 		},
@@ -500,9 +635,33 @@ func TestSnippetBlockValidate(t *testing.T) {
 			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
 				t.Errorf("SnippetBlock.Validate() mismatch (-want +got):\n%s", diff)
 			}
+			if b.File != tc.wantFile {
+				t.Errorf("SnippetBlock.File = %q, want %q", b.File, tc.wantFile)
+			}
 			if b.StartLine != tc.wantStart || b.EndLine != tc.wantEnd {
 				t.Errorf("SnippetBlock lines = (%d, %d), want (%d, %d)", b.StartLine, b.EndLine, tc.wantStart, tc.wantEnd)
 			}
 		})
+	}
+}
+
+func TestSnippetBlockRevalidationClearsStaleBounds(t *testing.T) {
+	b := &spec.SnippetBlock{
+		File:  "testdata/sample-src/invoice.go",
+		Lines: "10-20",
+	}
+	if errs := b.Validate(); len(errs) != 0 {
+		t.Fatalf("first Validate() unexpected errors: %v", errs)
+	}
+	if b.StartLine != 10 || b.EndLine != 20 {
+		t.Fatalf("first Validate() bounds = (%d, %d), want (10, 20)", b.StartLine, b.EndLine)
+	}
+
+	b.Lines = "bad"
+	if errs := b.Validate(); len(errs) == 0 {
+		t.Fatal("second Validate() expected error, got nil")
+	}
+	if b.StartLine != 0 || b.EndLine != 0 {
+		t.Errorf("second Validate() left stale bounds (%d, %d), want (0, 0)", b.StartLine, b.EndLine)
 	}
 }

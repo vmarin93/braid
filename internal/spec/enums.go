@@ -5,6 +5,12 @@ import (
 	"strings"
 )
 
+const (
+	allowedMetricTones       = "neutral, positive, warning, danger"
+	allowedChartTypes        = "bar, stacked-bar, donut"
+	allowedCalloutSeverities = "info, tip, warning, danger"
+)
+
 // MetricTone is the semantic visual accent for a frontmatter KPI badge.
 type MetricTone string
 
@@ -26,7 +32,7 @@ func (t MetricTone) IsValid() bool {
 func ParseMetricTone(raw string) (MetricTone, error) {
 	tone := MetricTone(strings.TrimSpace(strings.ToLower(raw)))
 	if !tone.IsValid() {
-		return "", fmt.Errorf("invalid metric tone %q (allowed: neutral, positive, warning, danger)", raw)
+		return "", fmt.Errorf("invalid metric tone %q (allowed: %s)", raw, allowedMetricTones)
 	}
 	return tone, nil
 }
@@ -51,7 +57,7 @@ func (t ChartType) IsValid() bool {
 func ParseChartType(raw string) (ChartType, error) {
 	ct := ChartType(strings.TrimSpace(strings.ToLower(raw)))
 	if !ct.IsValid() {
-		return "", fmt.Errorf("invalid chart type %q (allowed: bar, stacked-bar, donut)", raw)
+		return "", fmt.Errorf("invalid chart type %q (allowed: %s)", raw, allowedChartTypes)
 	}
 	return ct, nil
 }
@@ -77,7 +83,7 @@ func (s CalloutSeverity) IsValid() bool {
 func ParseCalloutSeverity(raw string) (CalloutSeverity, error) {
 	sev := CalloutSeverity(strings.TrimSpace(strings.ToLower(raw)))
 	if !sev.IsValid() {
-		return "", fmt.Errorf("invalid callout severity %q (allowed: info, tip, warning, danger)", raw)
+		return "", fmt.Errorf("invalid callout severity %q (allowed: %s)", raw, allowedCalloutSeverities)
 	}
 	return sev, nil
 }
