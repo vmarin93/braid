@@ -17,12 +17,12 @@ func TestNodeBlockTypes(t *testing.T) {
 		want string
 	}{
 		{node: &spec.MarkdownBlock{}, want: "markdown"},
-		{node: &spec.DiagramBlock{BlockMeta: spec.BlockMeta{BlockIndex: 1, SourceLine: 25}}, want: "d2"},
+		{node: &spec.DiagramBlock{BlockIndex: 1, SourceLine: 25}, want: "d2"},
 		{node: &spec.ChartBlock{}, want: "chart"},
 		{node: &spec.CardsBlock{}, want: "cards"},
 		{node: &spec.StepsBlock{}, want: "steps"},
 		{node: &spec.CalloutBlock{}, want: "callout"},
-		{node: &spec.SnippetBlock{BlockMeta: spec.BlockMeta{BlockIndex: 4, SourceLine: 68}}, want: "snippet"},
+		{node: &spec.SnippetBlock{BlockIndex: 4, SourceLine: 68}, want: "snippet"},
 	}
 
 	for _, tc := range tests {
