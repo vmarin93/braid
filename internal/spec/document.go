@@ -1,0 +1,88 @@
+package spec
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Node is a single element inside a document's intro or a chapter.
+// The unexported node() marker method keeps the set of implementations closed to this package.
+// Implementations must use pointer receivers so []Node only holds pointers and type switches never miss.
+type Node interface {
+	node()
+	BlockType() string
+}
+
+// Document is the validated, structured representation of a Braid Markdown file.
+type Document struct {
+	Frontmatter Frontmatter
+	IntroNodes  []Node
+	Chapters    []Chapter
+}
+
+// Frontmatter holds optional hero metadata and KPI badges parsed from leading YAML.
+type Frontmatter struct {
+	Title    string   `yaml:"title"`
+	Subtitle string   `yaml:"subtitle"`
+	Metrics  []Metric `yaml:"metrics"`
+}
+
+// Metric is one KPI badge shown in the document hero strip.
+type Metric struct {
+	Label string     `yaml:"label"`
+	Value string     `yaml:"value"`
+	Tone  MetricTone `yaml:"tone"`
+}
+
+// Chapter groups nodes under a top-level ## heading into a numbered section.
+type Chapter struct {
+	Number int
+	ID     string
+	Title  string
+	Nodes  []Node
+}
+
+// Validate checks every frontmatter metric and normalizes tones (defaulting empty tone to neutral).
+// It returns relative errors without Line or BlockIndex so the parser can attach file locations.
+func (f *Frontmatter) Validate() []ValidationError {
+	if f == nil {
+		return nil
+	}
+
+	var errs []ValidationError
+
+	for i := range f.Metrics {
+		m := &f.Metrics[i]
+		num := i + 1
+		if strings.TrimSpace(m.Label) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: "frontmatter",
+				Message:   fmt.Sprintf("metric #%d: label is required", num),
+				Hint:      fmt.Sprintf("add a short label to metric #%d", num),
+			})
+		}
+		if strings.TrimSpace(m.Value) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: "frontmatter",
+				Message:   fmt.Sprintf("metric #%d: value is required", num),
+				Hint:      fmt.Sprintf("add a display value to metric #%d", num),
+			})
+		}
+		if strings.TrimSpace(string(m.Tone)) == "" {
+			m.Tone = MetricToneNeutral
+		} else {
+			parsed, err := ParseMetricTone(string(m.Tone))
+			if err != nil {
+				errs = append(errs, ValidationError{
+					BlockType: "frontmatter",
+					Message:   fmt.Sprintf("metric #%d: %v", num, err),
+					Hint:      "omit tone to default to neutral",
+				})
+			} else {
+				m.Tone = parsed
+			}
+		}
+	}
+
+	return errs
+}
