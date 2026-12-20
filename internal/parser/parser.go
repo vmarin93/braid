@@ -460,12 +460,22 @@ func walkDisallowedYAMLNodes(n *yaml.Node, cfg yamlDecodeSpec, errs *[]spec.Vali
 				walkDisallowedYAMLNodes(item, cfg, errs)
 			}
 		}
-	case yaml.DocumentNode, yaml.ScalarNode:
+	case yaml.ScalarNode:
+		if n.ShortTag() == "!!binary" {
+			*errs = append(*errs, spec.ValidationError{
+				BlockIndex: cfg.blockIndex,
+				BlockType:  cfg.blockType,
+				Line:       shiftedYAMLLine(n.Line, cfg.openLine),
+				Message:    "YAML !!binary tag is not allowed",
+				Hint:       "use plain UTF-8 text instead of !!binary base64 values",
+			})
+		}
+	case yaml.DocumentNode:
 	}
 }
 
 func isYAMLNullNode(n *yaml.Node) bool {
-	return n != nil && n.Kind == yaml.ScalarNode && n.Tag == "!!null"
+	return n != nil && n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null"
 }
 
 func shiftedYAMLLine(yamlLine, openLine int) int {

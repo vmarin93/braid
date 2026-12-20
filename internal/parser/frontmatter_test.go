@@ -147,6 +147,24 @@ func TestSplitFrontmatterErrors(t *testing.T) {
 		wantErrs []spec.ValidationError
 	}{
 		{
+			name:    "NUL byte in document rejected",
+			src:     []byte("# Hello\x00World\n"),
+			wantRes: FrontmatterResult{},
+			wantErrs: []spec.ValidationError{{
+				Message: "document contains NUL bytes",
+				Hint:    "provide a UTF-8 text Markdown file without binary NUL bytes",
+			}},
+		},
+		{
+			name:    "invalid UTF-8 in document rejected",
+			src:     []byte{0xff, 0xfe, '#', ' ', 'H', 'i', '\n'},
+			wantRes: FrontmatterResult{},
+			wantErrs: []spec.ValidationError{{
+				Message: "document is not valid UTF-8 text",
+				Hint:    "save the Markdown source file as valid UTF-8",
+			}},
+		},
+		{
 			name:    "only opening delimiter without newline",
 			src:     []byte("---"),
 			wantRes: FrontmatterResult{},

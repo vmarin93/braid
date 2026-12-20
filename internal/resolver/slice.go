@@ -16,6 +16,8 @@ const maxSnippetFileBytes = 5 << 20 // 5 MiB cap prevents OOM on oversized commi
 var (
 	utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
+	// ErrResolverNotInitialized indicates ReadSlice was called on a nil or zero-value FileResolver.
+	ErrResolverNotInitialized = errors.New("file resolver is not initialized")
 	// ErrInvalidLineRange indicates startLine < 1 or endLine < startLine.
 	ErrInvalidLineRange = errors.New("invalid line range")
 	// ErrLineOutOfRange indicates the requested line range exceeds the file's actual line count.
@@ -68,7 +70,7 @@ func (r *FileResolver) Root() string {
 // It layers safeJoinResolved (rich path/hint errors) with os.OpenRoot (kernel-level confinement).
 func (r *FileResolver) ReadSlice(relPath string, startLine, endLine int) (SliceResult, error) {
 	if r == nil || strings.TrimSpace(r.root) == "" {
-		return SliceResult{}, fmt.Errorf("%w: file resolver is not initialized", ErrInvalidPath)
+		return SliceResult{}, ErrResolverNotInitialized
 	}
 	if startLine < 1 {
 		return SliceResult{}, fmt.Errorf("%w: start line %d must be >= 1", ErrInvalidLineRange, startLine)
@@ -112,15 +114,67 @@ func (r *FileResolver) ReadSlice(relPath string, startLine, endLine int) (SliceR
 }
 
 func readConfinedFile(rootDir, openRel, displayPath string) ([]byte, error) {
-	rootHandle, err := os.OpenRoot(rootDir)
+	segs := splitPathSegments(openRel)
+	if len(segs) == 0 {
+		return nil, fmt.Errorf("%w: %q", ErrInvalidPath, displayPath)
+	}
+
+	curRoot, err := os.OpenRoot(rootDir)
 	if err != nil {
 		return nil, fmt.Errorf("open root %q: %w", rootDir, err)
 	}
-	defer func() { _ = rootHandle.Close() }()
+	defer func() { _ = curRoot.Close() }()
+
+	// Walk intermediate directories through *os.Root handles so a concurrent swap
+	// to an intra-root symlink (e.g. docs -> .git) cannot bypass .git confinement.
+	for _, seg := range segs[:len(segs)-1] {
+		if strings.EqualFold(seg, ".git") {
+			return nil, fmt.Errorf("%w: %q accesses .git metadata", ErrPathEscapesRoot, displayPath)
+		}
+		dirInfo, lstatErr := curRoot.Lstat(seg)
+		if lstatErr != nil {
+			if errors.Is(lstatErr, os.ErrNotExist) {
+				return nil, fmt.Errorf("snippet file %q not found: %w", displayPath, lstatErr)
+			}
+			return nil, fmt.Errorf("stat path component for %q: %w", displayPath, lstatErr)
+		}
+		if dirInfo.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%w: %q", ErrSymlinkNotAllowed, displayPath)
+		}
+		if !dirInfo.IsDir() {
+			return nil, fmt.Errorf("%w: %q traverses through non-directory", ErrInvalidPath, displayPath)
+		}
+
+		nextRoot, openErr := curRoot.OpenRoot(seg)
+		if openErr != nil {
+			if errors.Is(openErr, os.ErrNotExist) {
+				return nil, fmt.Errorf("snippet file %q not found: %w", displayPath, openErr)
+			}
+			return nil, fmt.Errorf("open directory component for %q: %w", displayPath, openErr)
+		}
+
+		nextInfo, statErr := nextRoot.Stat(".")
+		if statErr != nil {
+			_ = nextRoot.Close()
+			return nil, fmt.Errorf("stat open directory component for %q: %w", displayPath, statErr)
+		}
+		if !os.SameFile(dirInfo, nextInfo) {
+			_ = nextRoot.Close()
+			return nil, fmt.Errorf("snippet path %q changed while opening", displayPath)
+		}
+
+		_ = curRoot.Close()
+		curRoot = nextRoot
+	}
+
+	leaf := segs[len(segs)-1]
+	if strings.EqualFold(leaf, ".git") {
+		return nil, fmt.Errorf("%w: %q accesses .git metadata", ErrPathEscapesRoot, displayPath)
+	}
 
 	// Lstat before open so symlinks, FIFOs, sockets, directories, and device nodes are rejected
 	// without following links, blocking, or triggering device driver open() side effects.
-	preInfo, err := rootHandle.Lstat(openRel)
+	preInfo, err := curRoot.Lstat(leaf)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("snippet file %q not found: %w", displayPath, err)
@@ -131,7 +185,7 @@ func readConfinedFile(rootDir, openRel, displayPath string) ([]byte, error) {
 		return nil, validErr
 	}
 
-	f, err := openConfinedNonBlocking(rootHandle, openRel)
+	f, err := openConfinedNonBlocking(curRoot, leaf)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("snippet file %q not found: %w", displayPath, err)
@@ -150,7 +204,7 @@ func readConfinedFile(rootDir, openRel, displayPath string) ([]byte, error) {
 		return nil, validErr
 	}
 	if !os.SameFile(preInfo, info) {
-		return nil, fmt.Errorf("%w: %q changed while opening", ErrInvalidPath, displayPath)
+		return nil, fmt.Errorf("snippet file %q changed while opening", displayPath)
 	}
 
 	// Cap bytes read even if the file grows between Stat and ReadAll.
@@ -174,7 +228,7 @@ func readConfinedFile(rootDir, openRel, displayPath string) ([]byte, error) {
 
 func validateRegularFileInfo(info os.FileInfo, displayPath string) error {
 	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%w: %q (reference the target file directly)", ErrSymlinkNotAllowed, displayPath)
+		return fmt.Errorf("%w: %q", ErrSymlinkNotAllowed, displayPath)
 	}
 	if info.IsDir() {
 		return fmt.Errorf("%w: %q is a directory", ErrNotRegularFile, displayPath)

@@ -274,4 +274,31 @@ func TestValidationErrors(t *testing.T) {
 			t.Errorf("ValidationErrors.Error() mismatch (-want +got):\n%s", diff)
 		}
 	})
+
+	t.Run("Sort orders by line then block index stably", func(t *testing.T) {
+		var nilErrs *spec.ValidationErrors
+		nilErrs.Sort() // must not panic
+
+		errs := spec.ValidationErrors{
+			{Line: 86, BlockIndex: 4, BlockType: "snippet", Message: "line out of range"},
+			{Line: 16, BlockIndex: 2, BlockType: "chart", Message: "second on line 16"},
+			{Line: 16, BlockIndex: 1, BlockType: "d2", Message: "block 1 on line 16"},
+			{Line: 16, BlockIndex: 2, BlockType: "chart", Message: "third on line 16"},
+			{Line: 1, BlockType: "frontmatter", Message: "bad metric"},
+			{Line: 0, Message: "document-level error"},
+		}
+		errs.Sort()
+
+		want := spec.ValidationErrors{
+			{Line: 0, Message: "document-level error"},
+			{Line: 1, BlockType: "frontmatter", Message: "bad metric"},
+			{Line: 16, BlockIndex: 1, BlockType: "d2", Message: "block 1 on line 16"},
+			{Line: 16, BlockIndex: 2, BlockType: "chart", Message: "second on line 16"},
+			{Line: 16, BlockIndex: 2, BlockType: "chart", Message: "third on line 16"},
+			{Line: 86, BlockIndex: 4, BlockType: "snippet", Message: "line out of range"},
+		}
+		if diff := cmp.Diff(want, errs); diff != "" {
+			t.Errorf("ValidationErrors.Sort() mismatch (-want +got):\n%s", diff)
+		}
+	})
 }

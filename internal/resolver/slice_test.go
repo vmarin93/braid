@@ -418,13 +418,13 @@ func TestFileResolverReadSlice(t *testing.T) {
 		if nilResolver.Root() != "" {
 			t.Errorf("nil FileResolver.Root() = %q, want empty", nilResolver.Root())
 		}
-		if _, err := nilResolver.ReadSlice("src/unix.go", 1, 1); !errors.Is(err, resolver.ErrInvalidPath) {
-			t.Errorf("nil ReadSlice error = %v, want ErrInvalidPath", err)
+		if _, err := nilResolver.ReadSlice("src/unix.go", 1, 1); !errors.Is(err, resolver.ErrResolverNotInitialized) {
+			t.Errorf("nil ReadSlice error = %v, want ErrResolverNotInitialized", err)
 		}
 
 		var zeroResolver resolver.FileResolver
-		if _, err := zeroResolver.ReadSlice("src/unix.go", 1, 1); !errors.Is(err, resolver.ErrInvalidPath) {
-			t.Errorf("zero ReadSlice error = %v, want ErrInvalidPath", err)
+		if _, err := zeroResolver.ReadSlice("src/unix.go", 1, 1); !errors.Is(err, resolver.ErrResolverNotInitialized) {
+			t.Errorf("zero ReadSlice error = %v, want ErrResolverNotInitialized", err)
 		}
 	})
 }

@@ -1,7 +1,9 @@
 package spec
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -58,6 +60,20 @@ type ValidationErrors []ValidationError
 
 func (e *ValidationErrors) Add(err ValidationError) {
 	*e = append(*e, err)
+}
+
+// Sort orders validation errors deterministically by source line, then block index,
+// preserving discovery order when both are equal.
+func (e *ValidationErrors) Sort() {
+	if e == nil || len(*e) <= 1 {
+		return
+	}
+	slices.SortStableFunc(*e, func(a, b ValidationError) int {
+		if c := cmp.Compare(a.Line, b.Line); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.BlockIndex, b.BlockIndex)
+	})
 }
 
 // Err returns nil when no errors were collected, avoiding Go's typed-nil error

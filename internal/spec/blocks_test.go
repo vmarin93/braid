@@ -627,6 +627,23 @@ func TestSnippetBlockValidate(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "backslash separator in file path rejected with forward-slash hint",
+			block: spec.SnippetBlock{
+				File:  `internal\spec\blocks.go`,
+				Lines: "1-5",
+			},
+			wantFile:  `internal\spec\blocks.go`,
+			wantStart: 0,
+			wantEnd:   0,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "snippet",
+					Message:   `file "internal\\spec\\blocks.go" contains backslash path separator`,
+					Hint:      `use forward slashes "/" in repository-relative paths`,
+				},
+			},
+		},
 	}
 
 	for _, tc := range tests {

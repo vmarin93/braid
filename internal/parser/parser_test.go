@@ -786,6 +786,37 @@ func TestParseBlockErrors(t *testing.T) {
 			}},
 		},
 		{
+			name: "YAML binary tags are rejected in frontmatter and typed blocks",
+			src: strings.Join([]string{
+				"---",
+				"title: !!binary AAA=",
+				"---",
+				"",
+				"## Chapter",
+				"",
+				"```callout",
+				"severity: info",
+				"title: Ok",
+				"body: !<tag:yaml.org,2002:binary> /+8=",
+				"```",
+			}, "\n"),
+			want: spec.ValidationErrors{
+				{
+					BlockType: "frontmatter",
+					Line:      2,
+					Message:   "YAML !!binary tag is not allowed",
+					Hint:      "use plain UTF-8 text instead of !!binary base64 values",
+				},
+				{
+					BlockIndex: 1,
+					BlockType:  "callout",
+					Line:       10,
+					Message:    "YAML !!binary tag is not allowed",
+					Hint:       "use plain UTF-8 text instead of !!binary base64 values",
+				},
+			},
+		},
+		{
 			name: "internal yaml-ignored fields are rejected by KnownFields",
 			src: strings.Join([]string{
 				"```snippet",

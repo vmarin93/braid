@@ -370,13 +370,20 @@ func (b *SnippetBlock) Validate() []ValidationError {
 	var errs []ValidationError
 
 	trimmedFile := strings.TrimSpace(b.File)
-	if trimmedFile == "" {
+	switch {
+	case trimmedFile == "":
 		errs = append(errs, ValidationError{
 			BlockType: b.BlockType(),
 			Message:   "file is required",
 			Hint:      "set file to a repository-relative path",
 		})
-	} else {
+	case strings.Contains(trimmedFile, `\`):
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   fmt.Sprintf("file %q contains backslash path separator", trimmedFile),
+			Hint:      `use forward slashes "/" in repository-relative paths`,
+		})
+	default:
 		b.File = trimmedFile
 	}
 

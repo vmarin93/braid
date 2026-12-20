@@ -44,19 +44,20 @@ func FindRoot(startDir string) (string, error) {
 		return "", fmt.Errorf("%w: start path %q is not a directory", ErrInvalidPath, absStart)
 	}
 
-	if root, found, walkErr := walkUpForGit(absStart); walkErr != nil {
+	// Canonicalize symlinks first so a symlinked workspace inside an ancestor git repo
+	// (such as a $HOME/.git dotfiles repo) resolves to the target repository instead of the ancestor.
+	realStart, err := filepath.EvalSymlinks(absStart)
+	if err != nil {
+		return "", fmt.Errorf("resolve start directory symlinks %q: %w", absStart, err)
+	}
+	if root, found, walkErr := walkUpForGit(realStart); walkErr != nil {
 		return "", walkErr
 	} else if found {
 		return root, nil
 	}
 
-	// If startDir was a symlink pointing into a git repository, retry from its physical location.
-	realStart, err := filepath.EvalSymlinks(absStart)
-	if err != nil {
-		return "", fmt.Errorf("resolve start directory symlinks %q: %w", absStart, err)
-	}
 	if realStart != absStart {
-		if root, found, walkErr := walkUpForGit(realStart); walkErr != nil {
+		if root, found, walkErr := walkUpForGit(absStart); walkErr != nil {
 			return "", walkErr
 		} else if found {
 			return root, nil
@@ -107,7 +108,10 @@ func safeJoinResolved(realRoot, absRoot, relPath string) (string, error) {
 	if isAbsoluteOrRooted(relPath) {
 		return "", absolutePathError(relPath, absRoot, realRoot)
 	}
-	if strings.HasSuffix(relPath, "/") || strings.HasSuffix(relPath, "\\") {
+	if strings.Contains(relPath, `\`) {
+		return "", fmt.Errorf("%w: %q contains backslash path separator", ErrInvalidPath, relPath)
+	}
+	if strings.HasSuffix(relPath, "/") {
 		return "", fmt.Errorf("%w: %q has trailing separator, expected a file", ErrInvalidPath, relPath)
 	}
 
@@ -267,7 +271,7 @@ func walkConfinedTarget(realRoot, relPath string) (string, error) {
 		}
 
 		if info.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("%w: %q (reference the target file directly)", ErrSymlinkNotAllowed, relPath)
+			return "", fmt.Errorf("%w: %q", ErrSymlinkNotAllowed, relPath)
 		}
 
 		cur = next

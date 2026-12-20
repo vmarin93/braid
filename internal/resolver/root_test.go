@@ -69,6 +69,59 @@ func TestFindRoot(t *testing.T) {
 		}
 	})
 
+	t.Run("prefers symlink target git repo over ancestor git repo", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		realBase, err := filepath.EvalSymlinks(base)
+		if err != nil {
+			t.Fatalf("EvalSymlinks(%q): %v", base, err)
+		}
+		home := filepath.Join(realBase, "home")
+		mkdirAll(t, filepath.Join(home, ".git"))
+		mkdirAll(t, filepath.Join(home, "shortcuts"))
+
+		targetRepo := filepath.Join(realBase, "repos", "billing")
+		targetPkg := filepath.Join(targetRepo, "pkg", "api")
+		mkdirAll(t, filepath.Join(targetRepo, ".git"))
+		mkdirAll(t, targetPkg)
+
+		linkDir := filepath.Join(home, "shortcuts", "api")
+		symlink(t, targetPkg, linkDir)
+
+		got, err := resolver.FindRoot(linkDir)
+		if err != nil {
+			t.Fatalf("FindRoot(%q) unexpected error: %v", linkDir, err)
+		}
+		if diff := cmp.Diff(targetRepo, got); diff != "" {
+			t.Errorf("FindRoot mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("falls back to logical ancestor repo when symlink target is outside any git repo", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		realBase, err := filepath.EvalSymlinks(base)
+		if err != nil {
+			t.Fatalf("EvalSymlinks(%q): %v", base, err)
+		}
+		repo := filepath.Join(realBase, "repo")
+		mkdirAll(t, filepath.Join(repo, ".git"))
+
+		outside := filepath.Join(realBase, "plain-outside")
+		mkdirAll(t, outside)
+
+		linkDir := filepath.Join(repo, "linked-notes")
+		symlink(t, outside, linkDir)
+
+		got, err := resolver.FindRoot(linkDir)
+		if err != nil {
+			t.Fatalf("FindRoot(%q) unexpected error: %v", linkDir, err)
+		}
+		if diff := cmp.Diff(repo, got); diff != "" {
+			t.Errorf("FindRoot mismatch (-want +got):\n%s", diff)
+		}
+	})
+
 	t.Run("recognizes git file for worktrees and submodules", func(t *testing.T) {
 		t.Parallel()
 		repo := t.TempDir()
@@ -279,6 +332,11 @@ func TestSafeJoin(t *testing.T) {
 			{
 				name:    "trailing slash rejected",
 				relPath: "internal/main.go/",
+				wantErr: resolver.ErrInvalidPath,
+			},
+			{
+				name:    "interior backslash separator rejected",
+				relPath: `internal\main.go`,
 				wantErr: resolver.ErrInvalidPath,
 			},
 			{

@@ -60,3 +60,26 @@ func TestReadConfinedFileRejectsSymlinkDirectly(t *testing.T) {
 		t.Fatalf("readConfinedFile(link.go) error = %v, want ErrSymlinkNotAllowed", err)
 	}
 }
+
+func TestReadConfinedFileRejectsIntermediateDirSymlinkToGit(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	gitDir := filepath.Join(root, ".git")
+	if err := os.MkdirAll(gitDir, 0o750); err != nil {
+		t.Fatalf("MkdirAll(%q): %v", gitDir, err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "config"), []byte("[core]\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile(.git/config): %v", err)
+	}
+	if err := os.Symlink(".git", filepath.Join(root, "docs")); err != nil {
+		t.Fatalf("Symlink(docs -> .git): %v", err)
+	}
+
+	// Simulate an intra-root TOCTOU swap after SafeJoin: readConfinedFile itself must
+	// reject intermediate directory symlinks instead of following docs -> .git via os.Root.
+	_, err := readConfinedFile(root, "docs/config", "docs/config")
+	if !errors.Is(err, ErrSymlinkNotAllowed) {
+		t.Fatalf("readConfinedFile(docs/config) error = %v, want ErrSymlinkNotAllowed", err)
+	}
+}

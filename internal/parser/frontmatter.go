@@ -2,6 +2,7 @@ package parser
 
 import (
 	"bytes"
+	"unicode/utf8"
 
 	"github.com/vmarin93/braid/internal/spec"
 )
@@ -25,6 +26,10 @@ type FrontmatterResult struct {
 // are still populated even if YAML decoding or validation reports errors so callers can
 // continue parsing the Markdown body in the same pass.
 func SplitFrontmatter(src []byte) (FrontmatterResult, []spec.ValidationError) {
+	if textErrs := validateTextInput(src); len(textErrs) > 0 {
+		return FrontmatterResult{}, textErrs
+	}
+
 	src = bytes.TrimPrefix(src, utf8BOM)
 	if len(src) == 0 {
 		return FrontmatterResult{BodyStartLine: 1}, nil
@@ -106,4 +111,20 @@ func unterminatedFrontmatterError() spec.ValidationError {
 		Message:   "unterminated frontmatter",
 		Hint:      "add a closing --- line after the YAML frontmatter",
 	}
+}
+
+func validateTextInput(src []byte) []spec.ValidationError {
+	if bytes.IndexByte(src, 0) >= 0 {
+		return []spec.ValidationError{{
+			Message: "document contains NUL bytes",
+			Hint:    "provide a UTF-8 text Markdown file without binary NUL bytes",
+		}}
+	}
+	if !utf8.Valid(src) {
+		return []spec.ValidationError{{
+			Message: "document is not valid UTF-8 text",
+			Hint:    "save the Markdown source file as valid UTF-8",
+		}}
+	}
+	return nil
 }
