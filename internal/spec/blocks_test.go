@@ -315,6 +315,49 @@ func TestChartBlockValidate(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "exactly six items is allowed",
+			block: spec.ChartBlock{
+				Type: spec.ChartTypeDonut,
+				Items: []spec.ChartItem{
+					{Label: "A", Value: new(1.0)},
+					{Label: "B", Value: new(2.0)},
+					{Label: "C", Value: new(3.0)},
+					{Label: "D", Value: new(4.0)},
+					{Label: "E", Value: new(5.0)},
+					{Label: "F", Value: new(6.0)},
+				},
+			},
+			wantType: spec.ChartTypeDonut,
+		},
+		{
+			name: "more than six items rejected while still validating item fields",
+			block: spec.ChartBlock{
+				Type: spec.ChartTypeBar,
+				Items: []spec.ChartItem{
+					{Label: "A", Value: new(1.0)},
+					{Label: "B", Value: new(2.0)},
+					{Label: "C", Value: new(3.0)},
+					{Label: "D", Value: new(4.0)},
+					{Label: "E", Value: new(5.0)},
+					{Label: "F", Value: new(6.0)},
+					{Label: " ", Value: new(7.0)},
+				},
+			},
+			wantType: spec.ChartTypeBar,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "chart",
+					Message:   "chart supports at most 6 items (got 7)",
+					Hint:      `aggregate smaller entries into an "Other" item so the chart has at most 6 items`,
+				},
+				{
+					BlockType: "chart",
+					Message:   "item #7: label is required",
+					Hint:      "add a label to item #7",
+				},
+			},
+		},
 	}
 
 	for _, tc := range tests {

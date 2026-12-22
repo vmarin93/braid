@@ -83,6 +83,9 @@ func (b *DiagramBlock) Validate() []ValidationError {
 	return nil
 }
 
+// MaxChartItems caps chart series to keep visual explainers scannable and map 1-to-1 to the 6-color palette.
+const MaxChartItems = 6
+
 // ChartBlock renders a pure-CSS bar, stacked-bar, or donut chart.
 type ChartBlock struct {
 	BlockMeta `yaml:"-"`
@@ -130,6 +133,14 @@ func (b *ChartBlock) Validate() []ValidationError {
 			Hint:      "add at least one item with label and value",
 		})
 		return errs
+	}
+
+	if len(b.Items) > MaxChartItems {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   fmt.Sprintf("chart supports at most %d items (got %d)", MaxChartItems, len(b.Items)),
+			Hint:      fmt.Sprintf(`aggregate smaller entries into an "Other" item so the chart has at most %d items`, MaxChartItems),
+		})
 	}
 
 	for i, item := range b.Items {
