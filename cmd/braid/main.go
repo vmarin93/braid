@@ -15,6 +15,7 @@ import (
 	"github.com/vmarin93/braid/internal/parser"
 	"github.com/vmarin93/braid/internal/render"
 	"github.com/vmarin93/braid/internal/resolver"
+	"github.com/vmarin93/braid/internal/skill"
 	"github.com/vmarin93/braid/internal/spec"
 )
 
@@ -45,6 +46,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runCompile(ctx, true, args[1:], stdout, stderr)
 	case "validate":
 		return runCompile(ctx, false, args[1:], stdout, stderr)
+	case "skill":
+		return runSkill(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		return runHelp(args[1:], stdout, stderr)
 	default:
@@ -55,19 +58,23 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func runHelp(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
+	if len(args) < 1 {
 		printRootUsage(stdout)
 		return exitOK
 	}
-	switch args[0] {
+	topic := args[0]
+	switch topic {
 	case "build":
 		printBuildUsage(stdout)
 		return exitOK
 	case "validate":
 		printValidateUsage(stdout)
 		return exitOK
+	case "skill":
+		printSkillUsage(stdout)
+		return exitOK
 	default:
-		_, _ = fmt.Fprintf(stderr, "braid: unknown help topic %q\n\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "braid: unknown help topic %q\n\n", topic)
 		printRootUsage(stderr)
 		return exitUsage
 	}
@@ -496,6 +503,118 @@ func plural(n int, singular, pluralForm string) string {
 	return fmt.Sprintf("%d %s", n, pluralForm)
 }
 
+func runSkill(args []string, stdout, stderr io.Writer) int {
+	if len(args) < 1 {
+		_, _ = io.WriteString(stdout, skill.Content())
+		return exitOK
+	}
+
+	subcmd := args[0]
+	switch subcmd {
+	case "install":
+		return runSkillInstall(args[1:], stdout, stderr)
+	case "-h", "--help":
+		printSkillUsage(stdout)
+		return exitOK
+	default:
+		_, _ = fmt.Fprintf(stderr, "braid skill: unknown subcommand %q\n\n", subcmd)
+		printSkillUsage(stderr)
+		return exitUsage
+	}
+}
+
+func runSkillInstall(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("skill install", flag.ContinueOnError)
+	var globalFlag bool
+	var rootFlag, agentFlag string
+	fs.BoolVar(&globalFlag, "global", false, "install to user-global skill directory instead of workspace")
+	fs.StringVar(&rootFlag, "root", "", "workspace root directory (cannot be combined with --global)")
+	fs.StringVar(&agentFlag, "agent", string(skill.AgentAntigravity), "target agent: agy, claude, codex, or all")
+
+	if err := parseFlags(fs, args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printSkillUsage(stdout)
+			return exitOK
+		}
+		_, _ = fmt.Fprintf(stderr, "braid skill install: %v\n", err)
+		printSkillUsage(stderr)
+		return exitUsage
+	}
+
+	if fs.NArg() != 0 {
+		_, _ = fmt.Fprintf(stderr, "braid skill install: unexpected positional argument %q\n", fs.Arg(0))
+		printSkillUsage(stderr)
+		return exitUsage
+	}
+
+	var rootFlagSet bool
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "root" {
+			rootFlagSet = true
+		}
+	})
+	if rootFlagSet && strings.TrimSpace(rootFlag) == "" {
+		_, _ = fmt.Fprintln(stderr, "braid skill install: --root directory cannot be empty")
+		return exitUsage
+	}
+	if globalFlag && rootFlagSet {
+		_, _ = fmt.Fprintln(stderr, "braid skill install: --global and --root cannot be combined")
+		return exitUsage
+	}
+
+	agent, err := skill.ParseAgent(agentFlag)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "braid skill install: %v\n", err)
+		return exitUsage
+	}
+
+	scope := skill.ScopeWorkspace
+	var baseDir string
+	if globalFlag {
+		scope = skill.ScopeGlobal
+		homeDir, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			_, _ = fmt.Fprintf(stderr, "braid skill install: resolve home directory: %v\n", homeErr)
+			return exitErr
+		}
+		baseDir = homeDir
+	} else {
+		if rootFlagSet {
+			info, statErr := os.Stat(rootFlag)
+			if statErr != nil {
+				_, _ = fmt.Fprintf(stderr, "braid skill install: invalid --root %q: %v\n", rootFlag, statErr)
+				return exitErr
+			}
+			if !info.IsDir() {
+				_, _ = fmt.Fprintf(stderr, "braid skill install: invalid --root %q: not a directory\n", rootFlag)
+				return exitErr
+			}
+		}
+		dir, dirErr := resolveSlugBaseDir(rootFlag)
+		if dirErr != nil {
+			_, _ = fmt.Fprintf(stderr, "braid skill install: %v\n", dirErr)
+			return exitErr
+		}
+		baseDir = dir
+	}
+
+	paths, err := skill.TargetPaths(agent, scope, baseDir)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "braid skill install: %v\n", err)
+		return exitErr
+	}
+
+	for _, dest := range paths {
+		res, installErr := skill.Install(dest)
+		if installErr != nil {
+			_, _ = fmt.Fprintf(stderr, "braid skill install: %v\n", installErr)
+			return exitErr
+		}
+		_, _ = fmt.Fprintf(stdout, "installed skill (%s): %s (%d bytes)\n", res.Status, res.Path, res.Bytes)
+	}
+	return exitOK
+}
+
 func printRootUsage(w io.Writer) {
 	_, _ = fmt.Fprint(w, `Usage:
   braid <command> [flags] [arguments]
@@ -503,6 +622,7 @@ func printRootUsage(w io.Writer) {
 Commands:
   build      Compile a Braid Markdown document into a standalone zero-JS HTML file
   validate   Validate frontmatter, blocks, D2 diagrams, and snippet line bounds
+  skill      Print or install the embedded agent SKILL.md
 
 Run 'braid <command> --help' for command-specific flags.
 `)
@@ -524,5 +644,21 @@ func printValidateUsage(w io.Writer) {
 
 Flags:
   --root dir   Repository root directory for snippet resolution (auto-detected from git if omitted)
+`)
+}
+
+func printSkillUsage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  braid skill
+  braid skill install [--global] [--root dir] [--agent agy|claude|codex|all]
+
+Subcommands:
+  (none)     Print the embedded SKILL.md to stdout
+  install    Install SKILL.md into the workspace or global agent skill directory
+
+Flags (install):
+  --global       Install to user-global skill directory instead of workspace
+  --root dir     Workspace root directory (auto-detected from git if omitted)
+  --agent name   Target agent layout: agy (default), claude, codex, or all
 `)
 }

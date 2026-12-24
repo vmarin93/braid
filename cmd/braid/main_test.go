@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/vmarin93/braid/internal/skill"
 )
 
 func TestBuildAndValidateSampleExplainer(t *testing.T) {
@@ -324,6 +326,16 @@ func TestCLIUsageHelpAndErrors(t *testing.T) {
 		{name: "root help", args: []string{"--help"}, wantCode: exitOK, wantStdout: "Commands:", wantEmptyStderr: true},
 		{name: "help build", args: []string{"help", "build"}, wantCode: exitOK, wantStdout: "braid build", wantEmptyStderr: true},
 		{name: "help validate", args: []string{"help", "validate"}, wantCode: exitOK, wantStdout: "braid validate", wantEmptyStderr: true},
+		{name: "help skill", args: []string{"help", "skill"}, wantCode: exitOK, wantStdout: "braid skill install", wantEmptyStderr: true},
+		{name: "skill help flag", args: []string{"skill", "--help"}, wantCode: exitOK, wantStdout: "braid skill install", wantEmptyStderr: true},
+		{name: "skill install help flag", args: []string{"skill", "install", "-h"}, wantCode: exitOK, wantStdout: "braid skill install", wantEmptyStderr: true},
+		{name: "skill unknown subcommand", args: []string{"skill", "nope"}, wantCode: exitUsage, wantStderr: `unknown subcommand "nope"`},
+		{name: "skill install extra arg", args: []string{"skill", "install", "extra"}, wantCode: exitUsage, wantStderr: `unexpected positional argument "extra"`},
+		{name: "skill install invalid agent", args: []string{"skill", "install", "--agent", "cursor"}, wantCode: exitUsage, wantStderr: `invalid agent "cursor"`},
+		{name: "skill install global and root", args: []string{"skill", "install", "--global", "--root", dir}, wantCode: exitUsage, wantStderr: "--global and --root cannot be combined"},
+		{name: "skill install empty root", args: []string{"skill", "install", "--root", " "}, wantCode: exitUsage, wantStderr: "--root directory cannot be empty"},
+		{name: "skill install missing root", args: []string{"skill", "install", "--root", filepath.Join(dir, "missing")}, wantCode: exitErr, wantStderr: "invalid --root"},
+		{name: "skill install root is file", args: []string{"skill", "install", "--root", docPath}, wantCode: exitErr, wantStderr: "not a directory"},
 		{name: "help unknown", args: []string{"help", "nope"}, wantCode: exitUsage, wantStderr: `unknown help topic "nope"`},
 		{name: "build help flag", args: []string{"build", "-h"}, wantCode: exitOK, wantStdout: "braid build", wantEmptyStderr: true},
 		{name: "validate help flag", args: []string{"validate", "--help"}, wantCode: exitOK, wantStdout: "braid validate", wantEmptyStderr: true},
@@ -483,3 +495,80 @@ func readFixtureFile(t *testing.T, path string) string {
 }
 
 const minimalSnippetDoc = "---\ntitle: Synthetic Walkthrough\n---\n\n## Overview\n\n```snippet\nfile: src/hello.go\nlines: 1-3\n```\n"
+
+func TestSkillPrintAndInstallWorkspace(t *testing.T) {
+	// Print embedded skill to stdout.
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), []string{"skill"}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("braid skill exit code = %d, want %d; stderr:\n%s", code, exitOK, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("braid skill unexpected stderr:\n%s", stderr.String())
+	}
+	if stdout.String() != skill.Content() {
+		t.Errorf("braid skill stdout does not match skill.Content()")
+	}
+
+	// Default install from a nested subdirectory lands at git repo root .agents/skills/braid/SKILL.md.
+	repo := initSyntheticRepo(t)
+	subDir := filepath.Join(repo, "pkg", "nested")
+	if err := os.MkdirAll(subDir, 0o750); err != nil {
+		t.Fatalf("mkdir subdir: %v", err)
+	}
+	t.Chdir(subDir)
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run(t.Context(), []string{"skill", "install"}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("braid skill install exit code = %d, want %d; stderr:\n%s", code, exitOK, stderr.String())
+	}
+	wantAgy := filepath.Join(repo, ".agents", "skills", "braid", "SKILL.md")
+	if got := readFixtureFile(t, wantAgy); got != skill.Content() {
+		t.Errorf("installed workspace skill mismatch")
+	}
+	if !strings.Contains(stdout.String(), "installed skill (created): "+wantAgy) {
+		t.Errorf("stdout = %q, want created status for %q", stdout.String(), wantAgy)
+	}
+
+	// Install for all agents in workspace writes both .agents and .claude (unchanged + created).
+	stdout.Reset()
+	stderr.Reset()
+	code = run(t.Context(), []string{"skill", "install", "--agent", "all"}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("braid skill install --agent all exit code = %d, want %d; stderr:\n%s", code, exitOK, stderr.String())
+	}
+	wantClaude := filepath.Join(repo, ".claude", "skills", "braid", "SKILL.md")
+	if got := readFixtureFile(t, wantClaude); got != skill.Content() {
+		t.Errorf("installed claude workspace skill mismatch")
+	}
+	if !strings.Contains(stdout.String(), "installed skill (unchanged): "+wantAgy) {
+		t.Errorf("stdout = %q, want unchanged status for %q", stdout.String(), wantAgy)
+	}
+	if !strings.Contains(stdout.String(), "installed skill (created): "+wantClaude) {
+		t.Errorf("stdout = %q, want created status for %q", stdout.String(), wantClaude)
+	}
+}
+
+func TestSkillInstallGlobal(t *testing.T) {
+	fakeHome := t.TempDir()
+	t.Setenv("HOME", fakeHome)
+
+	var stdout, stderr bytes.Buffer
+	code := run(t.Context(), []string{"skill", "install", "--global", "--agent", "all"}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("braid skill install --global --agent all exit code = %d, want %d; stderr:\n%s", code, exitOK, stderr.String())
+	}
+
+	wantPaths := []string{
+		filepath.Join(fakeHome, ".gemini", "config", "skills", "braid", "SKILL.md"),
+		filepath.Join(fakeHome, ".claude", "skills", "braid", "SKILL.md"),
+		filepath.Join(fakeHome, ".agents", "skills", "braid", "SKILL.md"),
+	}
+	for _, p := range wantPaths {
+		if got := readFixtureFile(t, p); got != skill.Content() {
+			t.Errorf("global skill at %q does not match skill.Content()", p)
+		}
+	}
+}
