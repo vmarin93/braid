@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -279,7 +278,7 @@ func (w *bodyWalker) fencedBlockByteRange(fcb *ast.FencedCodeBlock) (int, int, b
 }
 
 func (w *bodyWalker) uniqueSlug(title string, chapterNum int) string {
-	base := slugify(title)
+	base := spec.Slugify(title)
 	if base == "" {
 		base = fmt.Sprintf("chapter-%d", chapterNum)
 	}
@@ -654,23 +653,6 @@ func writeUnescapedMarkdownText(b *strings.Builder, raw []byte) {
 		b.WriteByte(raw[i])
 		i++
 	}
-}
-
-func slugify(title string) string {
-	var b strings.Builder
-	prevDash := false
-
-	for _, r := range strings.ToLower(title) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-			prevDash = false
-		} else if !prevDash && b.Len() > 0 {
-			b.WriteByte('-')
-			prevDash = true
-		}
-	}
-
-	return strings.TrimRight(b.String(), "-")
 }
 
 func parseOpeningFence(line []byte) (byte, int) {

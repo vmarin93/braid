@@ -136,6 +136,7 @@ var (
 				util.Prioritized(&proseCodeBlockRenderer{}, 400),
 				util.Prioritized(&accessibleTableRenderer{}, 400),
 				util.Prioritized(&accessibleTaskCheckBoxRenderer{}, 400),
+				util.Prioritized(&offlineImageRenderer{}, 400),
 			),
 		),
 	)
@@ -169,7 +170,7 @@ func newInlineMarkdown() goldmark.Markdown {
 			util.Prioritized(gmhtml.NewRenderer(), 1000),
 			util.Prioritized(extension.NewStrikethroughHTMLRenderer(), 500),
 			util.Prioritized(&inlineParagraphRenderer{}, 400),
-			util.Prioritized(&inlineImageRenderer{}, 400),
+			util.Prioritized(&offlineImageRenderer{}, 400),
 		),
 	)
 
@@ -222,18 +223,12 @@ func RenderCards(block *spec.CardsBlock) (template.HTML, error) {
 		})
 	}
 
-	var out bytes.Buffer
 	view := cardsView{
 		Title:     title,
 		AriaLabel: ariaLabel,
 		Items:     items,
 	}
-	if err := cardsTmpl.Execute(&out, view); err != nil {
-		return "", fmt.Errorf("execute cards template: %w", err)
-	}
-
-	//nolint:gosec // G203: Output is produced by html/template with safe inline Markdown fragments.
-	return template.HTML(out.String()), nil
+	return execHTML(cardsTmpl, view, "cards template")
 }
 
 // RenderSteps compiles a validated StepsBlock into a zero-JS numbered execution timeline.
@@ -263,18 +258,12 @@ func RenderSteps(block *spec.StepsBlock) (template.HTML, error) {
 		})
 	}
 
-	var out bytes.Buffer
 	view := stepsView{
 		Title:     title,
 		AriaLabel: ariaLabel,
 		Items:     items,
 	}
-	if err := stepsTmpl.Execute(&out, view); err != nil {
-		return "", fmt.Errorf("execute steps template: %w", err)
-	}
-
-	//nolint:gosec // G203: Output is produced by html/template with safe inline Markdown fragments.
-	return template.HTML(out.String()), nil
+	return execHTML(stepsTmpl, view, "steps template")
 }
 
 // RenderCallout compiles a validated CalloutBlock into a severity-badged note card
@@ -299,7 +288,6 @@ func RenderCallout(block *spec.CalloutBlock) (template.HTML, error) {
 		ariaLabel = sevLabel + ": " + title
 	}
 
-	var out bytes.Buffer
 	view := calloutView{
 		Severity:      block.Severity,
 		SeverityLabel: sevLabel,
@@ -307,12 +295,7 @@ func RenderCallout(block *spec.CalloutBlock) (template.HTML, error) {
 		AriaLabel:     ariaLabel,
 		Body:          bodyHTML,
 	}
-	if err := calloutTmpl.Execute(&out, view); err != nil {
-		return "", fmt.Errorf("execute callout template: %w", err)
-	}
-
-	//nolint:gosec // G203: Output is produced by html/template with safe Goldmark Markdown.
-	return template.HTML(out.String()), nil
+	return execHTML(calloutTmpl, view, "callout template")
 }
 
 // RenderMarkdown compiles a MarkdownBlock into safe, zero-JS HTML with GFM tables
@@ -333,13 +316,7 @@ func RenderMarkdown(block *spec.MarkdownBlock) (template.HTML, error) {
 		return "", nil
 	}
 
-	var out bytes.Buffer
-	if err := proseTmpl.Execute(&out, proseView{Content: contentHTML}); err != nil {
-		return "", fmt.Errorf("execute prose template: %w", err)
-	}
-
-	//nolint:gosec // G203: Output is produced by html/template wrapping safe Goldmark output.
-	return template.HTML(out.String()), nil
+	return execHTML(proseTmpl, proseView{Content: contentHTML}, "prose template")
 }
 
 func renderMarkdownFragment(src string) (template.HTML, error) {
@@ -387,12 +364,15 @@ func calloutSeverityLabel(sev spec.CalloutSeverity) string {
 	}
 }
 
-// safeURLTransformer enforces an explicit allowlist on Markdown link and image
-// destinations (relative URLs, fragments, http, https, mailto) so control-char
-// obfuscated schemes like "&#x09;javascript:" cannot slip past blacklist checks.
+// safeURLTransformer enforces an explicit allowlist on Markdown link, image, and
+// autolink destinations (relative URLs, fragments, http, https, mailto) so obfuscated
+// or non-allowlisted schemes cannot slip past blacklist checks.
 type safeURLTransformer struct{}
 
-func (*safeURLTransformer) Transform(node *ast.Document, _ text.Reader, _ gmparser.Context) {
+func (*safeURLTransformer) Transform(node *ast.Document, reader text.Reader, _ gmparser.Context) {
+	src := reader.Source()
+	var unsafeAutoLinks []*ast.AutoLink
+
 	_ = ast.Walk(node, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -406,9 +386,20 @@ func (*safeURLTransformer) Transform(node *ast.Document, _ text.Reader, _ gmpars
 			if !isSafeURL(target.Destination) {
 				target.Destination = nil
 			}
+		case *ast.AutoLink:
+			if target.AutoLinkType == ast.AutoLinkURL && !isSafeURL(target.URL(src)) {
+				unsafeAutoLinks = append(unsafeAutoLinks, target)
+			}
 		}
 		return ast.WalkContinue, nil
 	})
+
+	// Replace unsafe autolinks after walking so sibling traversal is not disrupted.
+	for _, al := range unsafeAutoLinks {
+		if parent := al.Parent(); parent != nil {
+			parent.ReplaceChild(parent, al, ast.NewString(al.Label(src)))
+		}
+	}
 }
 
 func isSafeURL(raw []byte) bool {
@@ -648,15 +639,16 @@ func (*inlineParagraphRenderer) renderParagraph(
 	return ast.WalkContinue, nil
 }
 
-// inlineImageRenderer omits <img> tags inside compact inline card/step fields while
-// still walking child alt-text nodes so no external fetches or unstyled images slip in.
-type inlineImageRenderer struct{}
+// offlineImageRenderer omits <img> tags across prose and inline Markdown while
+// still walking child alt-text nodes so compiled HTML stays offline-safe with no
+// external image fetches or broken-image icons.
+type offlineImageRenderer struct{}
 
-func (r *inlineImageRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
+func (r *offlineImageRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(ast.KindImage, r.renderImage)
 }
 
-func (*inlineImageRenderer) renderImage(
+func (*offlineImageRenderer) renderImage(
 	_ util.BufWriter, _ []byte, _ ast.Node, _ bool,
 ) (ast.WalkStatus, error) {
 	return ast.WalkContinue, nil

@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"slices"
 	"strings"
-	"unicode"
 
 	"golang.org/x/net/html"
 
@@ -471,13 +469,19 @@ func buildCalloutFilter(groupName string, counts map[spec.CalloutSeverity]int) *
 	}
 }
 
-func renderCalloutFilter(view *calloutFilterView) (template.HTML, error) {
+// execHTML executes a compiled html/template and wraps its already-escaped output
+// as template.HTML for composition into pageTmpl.
+func execHTML(tmpl *template.Template, data any, label string) (template.HTML, error) {
 	var out bytes.Buffer
-	if err := calloutFilterTmpl.Execute(&out, view); err != nil {
-		return "", fmt.Errorf("execute callout filter template: %w", err)
+	if err := tmpl.Execute(&out, data); err != nil {
+		return "", fmt.Errorf("execute %s: %w", label, err)
 	}
-	//nolint:gosec // G203: Output is produced by html/template from validated severity labels and counts.
+	//nolint:gosec // G203: Output was just produced by html/template with auto-escaped fields.
 	return template.HTML(out.String()), nil
+}
+
+func renderCalloutFilter(view *calloutFilterView) (template.HTML, error) {
+	return execHTML(calloutFilterTmpl, view, "callout filter template")
 }
 
 // collectElementIDs records every id attribute emitted inside a rendered HTML/SVG
@@ -489,9 +493,6 @@ func collectElementIDs(fragment string, dst map[string]bool) {
 		tt := tok.Next()
 		switch tt {
 		case html.ErrorToken:
-			if errors.Is(tok.Err(), io.EOF) {
-				return
-			}
 			return
 		case html.StartTagToken, html.SelfClosingTagToken:
 			_, hasAttr := tok.TagName()
@@ -508,30 +509,11 @@ func collectElementIDs(fragment string, dst map[string]bool) {
 }
 
 func uniqueChapterID(rawID string, num int, used map[string]bool) string {
-	base := sanitizeElementID(rawID)
+	base := spec.Slugify(rawID)
 	if base == "" {
 		base = fmt.Sprintf("chapter-%d", num)
 	}
 	return uniqueElementID(base, used)
-}
-
-// sanitizeElementID normalizes chapter IDs into HTML5/IDREF/URL-fragment-safe slugs
-// while leaving valid parser-generated slugs untouched.
-func sanitizeElementID(raw string) string {
-	var b strings.Builder
-	prevDash := false
-
-	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-			prevDash = false
-		} else if !prevDash && b.Len() > 0 {
-			b.WriteByte('-')
-			prevDash = true
-		}
-	}
-
-	return strings.TrimRight(b.String(), "-")
 }
 
 func uniqueElementID(base string, used map[string]bool) string {

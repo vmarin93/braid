@@ -3,6 +3,7 @@ package spec
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Node is a single element inside a document's intro or a chapter.
@@ -47,6 +48,25 @@ type Chapter struct {
 	ID     string
 	Title  string
 	Nodes  []Node
+}
+
+// Slugify normalizes a title or identifier into a lowercase hyphen-separated,
+// HTML5/URL-fragment-safe slug shared by parser and renderer.
+func Slugify(raw string) string {
+	var b strings.Builder
+	prevDash := false
+
+	for _, r := range strings.ToLower(raw) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash && b.Len() > 0 {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+
+	return strings.TrimRight(b.String(), "-")
 }
 
 // Validate checks every frontmatter metric and normalizes tones (defaulting empty tone to neutral).

@@ -359,6 +359,9 @@ func TestRender_IDSanitizationAndCollisionSafety(t *testing.T) {
 				ID:     "braid-main", // collides with reserved <main id="braid-main">
 				Title:  `Reserved <script>Collision</script>`,
 				Nodes: []spec.Node{
+					&spec.MarkdownBlock{
+						Source: "Auto <data:image/png;base64,iVBOR> and ![tracker](https://evil.example/px.png).",
+					},
 					&spec.DiagramBlock{
 						BlockIndex: 2,
 						SourceLine: 15,
@@ -406,6 +409,11 @@ func TestRender_IDSanitizationAndCollisionSafety(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing expected sanitized/unique markup %s", want)
+		}
+	}
+	for _, forbidden := range []string{`<img`, `evil.example`, `href="data:`} {
+		if strings.Contains(strings.ToLower(body), forbidden) {
+			t.Errorf("rendered body unexpectedly contains %q", forbidden)
 		}
 	}
 }

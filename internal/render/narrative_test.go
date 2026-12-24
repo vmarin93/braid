@@ -602,6 +602,89 @@ func TestRenderNarrativeAdversarialRegressions(t *testing.T) {
 		}
 	})
 
+	t.Run("prose and callout markdown suppress img tags while keeping escaped alt text", func(t *testing.T) {
+		t.Parallel()
+
+		md := "See ![arch diagram](https://evil.example/tracker.png) and ![`inline` <ok>](local.png)."
+		gotProse, err := RenderMarkdown(&spec.MarkdownBlock{Source: md})
+		if err != nil {
+			t.Fatalf("RenderMarkdown() unexpected error: %v", err)
+		}
+		gotCallout, err := RenderCallout(&spec.CalloutBlock{
+			Severity: spec.CalloutSeverityInfo,
+			Title:    "Offline",
+			Body:     md,
+		})
+		if err != nil {
+			t.Fatalf("RenderCallout() unexpected error: %v", err)
+		}
+
+		for label, out := range map[string]string{
+			"prose":   string(gotProse),
+			"callout": string(gotCallout),
+		} {
+			assertNoScriptOrZgotmplZ(t, out)
+			for _, forbidden := range []string{"<img", "evil.example", "tracker.png", "local.png"} {
+				if strings.Contains(strings.ToLower(out), forbidden) {
+					t.Errorf("%s leaked %q\noutput:\n%s", label, forbidden, out)
+				}
+			}
+			for _, want := range []string{"arch diagram", "<code>inline</code>"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("%s missing escaped alt text %q\noutput:\n%s", label, want, out)
+				}
+			}
+		}
+	})
+
+	t.Run("autolinks enforce the same URL allowlist in prose and inline markdown", func(t *testing.T) {
+		t.Parallel()
+
+		md := strings.Join([]string{
+			"<data:image/png;base64,iVBORw0KGgo=>",
+			"<ftp://example.com/archive.tar.gz>",
+			"<ssh://git@example.com/repo>",
+			"<https://example.com/docs>",
+			"<dev@example.com>",
+		}, " ")
+
+		gotProse, err := RenderMarkdown(&spec.MarkdownBlock{Source: md})
+		if err != nil {
+			t.Fatalf("RenderMarkdown() unexpected error: %v", err)
+		}
+		gotCard, err := RenderCards(&spec.CardsBlock{
+			Items: []spec.CardItem{{Title: "AutoLinks", Summary: md}},
+		})
+		if err != nil {
+			t.Fatalf("RenderCards() unexpected error: %v", err)
+		}
+
+		for label, out := range map[string]string{
+			"prose": string(gotProse),
+			"card":  string(gotCard),
+		} {
+			assertNoScriptOrZgotmplZ(t, out)
+			for _, forbidden := range []string{
+				`href="data:`,
+				`href="ftp:`,
+				`href="ssh:`,
+			} {
+				if strings.Contains(strings.ToLower(out), forbidden) {
+					t.Errorf("%s emitted disallowed autolink %q\noutput:\n%s", label, forbidden, out)
+				}
+			}
+			for _, want := range []string{
+				`<a href="https://example.com/docs">https://example.com/docs</a>`,
+				`<a href="mailto:dev@example.com">dev@example.com</a>`,
+				`ftp://example.com/archive.tar.gz`,
+			} {
+				if !strings.Contains(out, want) {
+					t.Errorf("%s missing expected autolink/text %q\noutput:\n%s", label, want, out)
+				}
+			}
+		}
+	})
+
 	t.Run("GFM task list renders accessible spans without input elements", func(t *testing.T) {
 		t.Parallel()
 

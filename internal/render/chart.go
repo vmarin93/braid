@@ -1,7 +1,6 @@
 package render
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"html/template"
@@ -36,7 +35,20 @@ type chartView struct {
 }
 
 var chartTmpl = template.Must(template.New("chart").Parse(
-	`<figure class="braid-chart braid-chart-{{ .Type }}" role="group" aria-label="{{ .AriaLabel }}">` +
+	`{{- define "chart-legend" -}}` +
+		`<ul class="braid-chart-legend" role="list">` +
+		`{{- range .Items -}}` +
+		`<li class="braid-chart-legend-item" style="--series-color: {{ .ColorVar }};">` +
+		`<span class="braid-chart-swatch" aria-hidden="true"></span>` +
+		`<span class="braid-chart-label">{{ .Label }}</span>` +
+		`<span class="braid-chart-value">{{ .DisplayValue }}</span>` +
+		`<span class="braid-chart-share">{{ .DisplayShare }}</span>` +
+		`{{- if .Note }}<span class="braid-chart-note">{{ .Note }}</span>{{ end -}}` +
+		`</li>` +
+		`{{- end -}}` +
+		`</ul>` +
+		`{{- end -}}` +
+		`<figure class="braid-chart braid-chart-{{ .Type }}" role="group" aria-label="{{ .AriaLabel }}">` +
 		`{{- if .Title }}<figcaption class="braid-chart-title">{{ .Title }}</figcaption>{{ end -}}` +
 		`{{- if eq .Type "bar" -}}` +
 		`<ul class="braid-chart-bars" role="list">` +
@@ -57,17 +69,7 @@ var chartTmpl = template.Must(template.New("chart").Parse(
 		`<div class="braid-chart-segment" style="--v: {{ .CSSValue }}; --pct: {{ .CSSPct }}; --weight: {{ .CSSWeight }}; --series-color: {{ .ColorVar }};"></div>` +
 		`{{- end -}}` +
 		`</div>` +
-		`<ul class="braid-chart-legend" role="list">` +
-		`{{- range .Items -}}` +
-		`<li class="braid-chart-legend-item" style="--series-color: {{ .ColorVar }};">` +
-		`<span class="braid-chart-swatch" aria-hidden="true"></span>` +
-		`<span class="braid-chart-label">{{ .Label }}</span>` +
-		`<span class="braid-chart-value">{{ .DisplayValue }}</span>` +
-		`<span class="braid-chart-share">{{ .DisplayShare }}</span>` +
-		`{{- if .Note }}<span class="braid-chart-note">{{ .Note }}</span>{{ end -}}` +
-		`</li>` +
-		`{{- end -}}` +
-		`</ul>` +
+		`{{ template "chart-legend" . }}` +
 		`{{- else if eq .Type "donut" -}}` +
 		`<div class="braid-chart-donut-layout">` +
 		`<div class="braid-chart-ring"{{ if .Empty }} data-empty="true"{{ end }}>` +
@@ -77,17 +79,7 @@ var chartTmpl = template.Must(template.New("chart").Parse(
 		`<span class="braid-chart-total-value">{{ .DisplayTotal }}</span>` +
 		`</div>` +
 		`</div>` +
-		`<ul class="braid-chart-legend" role="list">` +
-		`{{- range .Items -}}` +
-		`<li class="braid-chart-legend-item" style="--series-color: {{ .ColorVar }};">` +
-		`<span class="braid-chart-swatch" aria-hidden="true"></span>` +
-		`<span class="braid-chart-label">{{ .Label }}</span>` +
-		`<span class="braid-chart-value">{{ .DisplayValue }}</span>` +
-		`<span class="braid-chart-share">{{ .DisplayShare }}</span>` +
-		`{{- if .Note }}<span class="braid-chart-note">{{ .Note }}</span>{{ end -}}` +
-		`</li>` +
-		`{{- end -}}` +
-		`</ul>` +
+		`{{ template "chart-legend" . }}` +
 		`</div>` +
 		`{{- end -}}` +
 		`</figure>`,
@@ -176,13 +168,7 @@ func RenderChart(block *spec.ChartBlock) (template.HTML, error) {
 		view.DonutGradient = template.CSS(buildDonutGradient(values, total))
 	}
 
-	var out bytes.Buffer
-	if err := chartTmpl.Execute(&out, view); err != nil {
-		return "", fmt.Errorf("execute chart template: %w", err)
-	}
-
-	//nolint:gosec // G203: Output is rendered by html/template with auto-escaped text and numeric-only CSS properties.
-	return template.HTML(out.String()), nil
+	return execHTML(chartTmpl, view, "chart template")
 }
 
 func seriesColorVar(index int) string {

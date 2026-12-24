@@ -37,26 +37,21 @@ type snippetView struct {
 }
 
 var snippetTmpl = template.Must(template.New("snippet").Parse(
-	`{{- if .Collapsed -}}` +
-		`<details class="braid-snippet braid-snippet-collapsible">` +
-		`<summary class="braid-snippet-header">` +
+	`{{- define "snippet-header" -}}` +
 		`{{- if .Title }}<span class="braid-snippet-title">{{ .Title }}</span>{{ end -}}` +
 		`<span class="braid-snippet-meta">` +
 		`<code class="braid-snippet-path">{{ .Path }}</code>` +
 		`<span class="braid-snippet-lines">{{ .LineBadge }}</span>` +
 		`</span>` +
-		`</summary>` +
+		`{{- end -}}` +
+		`{{- if .Collapsed -}}` +
+		`<details class="braid-snippet braid-snippet-collapsible">` +
+		`<summary class="braid-snippet-header">{{ template "snippet-header" . }}</summary>` +
 		`<div class="braid-snippet-code">{{ .Code }}</div>` +
 		`</details>` +
 		`{{- else -}}` +
 		`<figure class="braid-snippet">` +
-		`<figcaption class="braid-snippet-header">` +
-		`{{- if .Title }}<span class="braid-snippet-title">{{ .Title }}</span>{{ end -}}` +
-		`<span class="braid-snippet-meta">` +
-		`<code class="braid-snippet-path">{{ .Path }}</code>` +
-		`<span class="braid-snippet-lines">{{ .LineBadge }}</span>` +
-		`</span>` +
-		`</figcaption>` +
+		`<figcaption class="braid-snippet-header">{{ template "snippet-header" . }}</figcaption>` +
 		`<div class="braid-snippet-code">{{ .Code }}</div>` +
 		`</figure>` +
 		`{{- end -}}`,
@@ -108,7 +103,6 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 		return "", nil, fmt.Errorf("highlight snippet %q: %w", displayPath, err)
 	}
 
-	var out bytes.Buffer
 	view := snippetView{
 		Collapsed: block.Collapsed,
 		Title:     strings.TrimSpace(block.Title),
@@ -117,12 +111,12 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 		//nolint:gosec // G203: Chroma escapes every source token with html.EscapeString and our PreWrapper escapes aria-label.
 		Code: template.HTML(highlighted),
 	}
-	if err := snippetTmpl.Execute(&out, view); err != nil {
-		return "", nil, fmt.Errorf("execute snippet template for %q: %w", displayPath, err)
+	rendered, err := execHTML(snippetTmpl, view, fmt.Sprintf("snippet template for %q", displayPath))
+	if err != nil {
+		return "", nil, err
 	}
 
-	//nolint:gosec // G203: Output is produced by html/template with auto-escaped metadata and Chroma-escaped code.
-	return template.HTML(out.String()), nil, nil
+	return rendered, nil, nil
 }
 
 type accessiblePreWrapper struct {
@@ -237,6 +231,20 @@ func missingRootValidationError(block *spec.SnippetBlock) spec.ValidationError {
 	}
 }
 
+var snippetErrorHints = []struct {
+	target error
+	hint   string
+}{
+	{resolver.ErrPathEscapesRoot, "reference a regular file inside the repository root (outside .git)"},
+	{resolver.ErrSymlinkNotAllowed, "reference the target file directly instead of a symlink"},
+	{resolver.ErrInvalidPath, "set file to a valid repository-relative file path"},
+	{resolver.ErrInvalidLineRange, `use a 1-based line or ascending range like "42" or "42-78"`},
+	{resolver.ErrLineOutOfRange, "adjust lines to fit within the file's actual line count"},
+	{resolver.ErrNotRegularFile, "set file to a regular source file, not a directory or special file"},
+	{resolver.ErrBinaryFile, "reference a UTF-8 text source file instead of a binary file"},
+	{resolver.ErrFileTooLarge, "reference a smaller text source file"},
+}
+
 func mapSnippetReadError(block *spec.SnippetBlock, err error) (spec.ValidationError, bool) {
 	valErr := spec.ValidationError{
 		BlockIndex: block.BlockIndex,
@@ -250,6 +258,7 @@ func mapSnippetReadError(block *spec.SnippetBlock, err error) (spec.ValidationEr
 	case errors.Is(err, os.ErrNotExist):
 		valErr.Message = fmt.Sprintf("snippet file %q not found", block.File)
 		valErr.Hint = "verify the repository-relative path in file"
+		return valErr, true
 	case errors.Is(err, resolver.ErrAbsolutePath):
 		msg := err.Error()
 		hint := "use a path relative to the repository root instead of an absolute path"
@@ -259,33 +268,16 @@ func mapSnippetReadError(block *spec.SnippetBlock, err error) (spec.ValidationEr
 		}
 		valErr.Message = msg
 		valErr.Hint = hint
-	case errors.Is(err, resolver.ErrPathEscapesRoot):
-		valErr.Message = err.Error()
-		valErr.Hint = "reference a regular file inside the repository root (outside .git)"
-	case errors.Is(err, resolver.ErrSymlinkNotAllowed):
-		valErr.Message = err.Error()
-		valErr.Hint = "reference the target file directly instead of a symlink"
-	case errors.Is(err, resolver.ErrInvalidPath):
-		valErr.Message = err.Error()
-		valErr.Hint = "set file to a valid repository-relative file path"
-	case errors.Is(err, resolver.ErrInvalidLineRange):
-		valErr.Message = err.Error()
-		valErr.Hint = `use a 1-based line or ascending range like "42" or "42-78"`
-	case errors.Is(err, resolver.ErrLineOutOfRange):
-		valErr.Message = err.Error()
-		valErr.Hint = "adjust lines to fit within the file's actual line count"
-	case errors.Is(err, resolver.ErrNotRegularFile):
-		valErr.Message = err.Error()
-		valErr.Hint = "set file to a regular source file, not a directory or special file"
-	case errors.Is(err, resolver.ErrBinaryFile):
-		valErr.Message = err.Error()
-		valErr.Hint = "reference a UTF-8 text source file instead of a binary file"
-	case errors.Is(err, resolver.ErrFileTooLarge):
-		valErr.Message = err.Error()
-		valErr.Hint = "reference a smaller text source file"
-	default:
-		return spec.ValidationError{}, false
+		return valErr, true
 	}
 
-	return valErr, true
+	for _, entry := range snippetErrorHints {
+		if errors.Is(err, entry.target) {
+			valErr.Message = err.Error()
+			valErr.Hint = entry.hint
+			return valErr, true
+		}
+	}
+
+	return spec.ValidationError{}, false
 }

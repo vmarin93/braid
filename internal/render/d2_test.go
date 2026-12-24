@@ -43,10 +43,11 @@ func TestRenderDiagramValidAndPopoverStructure(t *testing.T) {
 		`popovertarget="d2-zoom-1"`,
 		`popovertargetaction="show"`,
 		`aria-label="Expand Diagram 1"`,
-		`<div class="braid-diagram-canvas"><svg`,
+		`<div class="braid-diagram-canvas" tabindex="0"><svg`,
 		`<dialog id="d2-zoom-1" class="braid-diagram-popover" popover="auto" aria-label="Expanded Diagram 1">`,
 		`popovertarget="d2-zoom-1" popovertargetaction="hide"`,
-		`<div class="braid-diagram-popover-canvas"><svg`,
+		`<div class="braid-diagram-popover-canvas" tabindex="0"><svg`,
+		`preserveAspectRatio="xMidYMid meet"`,
 		`prefers-color-scheme:dark`,
 	} {
 		if !strings.Contains(out, want) {
@@ -73,6 +74,26 @@ func TestRenderDiagramValidAndPopoverStructure(t *testing.T) {
 
 	if count := strings.Count(out, `<svg xmlns="http://www.w3.org/2000/svg"`); count != 2 {
 		t.Errorf("RenderDiagram() emitted %d root <svg> elements, want 2 (inline + popover)", count)
+	}
+
+	// Inline SVG pins Scale: 1.0 (intrinsic width/height so small diagrams don't over-magnify),
+	// whereas the popover SVG uses Scale: -1.0 + Center (viewBox-only with xMidYMid meet).
+	inlineOpen, afterInline, ok := strings.Cut(out, `<div class="braid-diagram-canvas" tabindex="0">`)
+	_ = inlineOpen
+	if !ok {
+		t.Fatal("missing inline canvas wrapper")
+	}
+	inlineSVGTag, _, _ := strings.Cut(afterInline, ">")
+	if !strings.Contains(inlineSVGTag, `width="`) || !strings.Contains(inlineSVGTag, `height="`) {
+		t.Errorf("inline outer <svg> should emit intrinsic width/height (Scale: 1.0), got: %s", inlineSVGTag)
+	}
+	_, afterZoom, ok := strings.Cut(out, `<div class="braid-diagram-popover-canvas" tabindex="0">`)
+	if !ok {
+		t.Fatal("missing popover canvas wrapper")
+	}
+	zoomSVGTag, _, _ := strings.Cut(afterZoom, ">")
+	if strings.Contains(zoomSVGTag, `width="`) || !strings.Contains(zoomSVGTag, `preserveAspectRatio="xMidYMid meet"`) {
+		t.Errorf("popover outer <svg> should be centered viewBox-only (Scale: -1.0, Center: true), got: %s", zoomSVGTag)
 	}
 }
 
@@ -582,6 +603,7 @@ func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
 
 		raw := `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="d2-999 d2-svg" aria-labelledby="t1">` +
 			`<title id="t1">Keep id="a&amp;b" and url(#f1)</title>` +
+			`<style>@font-face{src:url("data:font/woff2;base64,AAEA")}.x{fill:URL('#f1')}</style>` +
 			`<defs><filter id="f1"></filter></defs>` +
 			`<g id="a&amp;b" filter="url(#f1)"><a xlink:href="#a%26b"><text>literal url(#f1)</text></a></g>` +
 			`</svg>`
@@ -596,6 +618,8 @@ func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
 			`id="p1-f1"`,
 			`id="p1-a&amp;b"`,
 			`filter="url(#p1-f1)"`,
+			`fill:URL('#p1-f1')`,
+			`data:font/woff2;base64,AAEA`,
 			`xlink:href="#p1-a%26b"`,
 			`Keep id=&#34;a&amp;b&#34; and url(#f1)`,
 			`literal url(#f1)`,
@@ -619,6 +643,15 @@ func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
 		{name: "javascript a href", svg: `<svg><a href="javascript:alert(1)"><rect/></a></svg>`},
 		{name: "style css escape", svg: `<svg><rect style="background:\75 rl(https://evil.example/a)"/></svg>`},
 		{name: "style image-set", svg: `<svg><rect style="background:image-set('https://evil.example/a' 1x)"/></svg>`},
+		{name: "style tag entity script injection", svg: `<svg><style>&lt;script&gt;alert(1)&lt;/script&gt;</style></svg>`},
+		{name: "style tag CDATA script injection", svg: `<svg><style><![CDATA[<script>alert(1)</script>]]></style></svg>`},
+		{name: "style tag comment-split breakout", svg: `<svg><style>&lt;/st<!--x-->yle&gt;&lt;script&gt;alert(1)&lt;/script&gt;</style></svg>`},
+		{name: "style tag nested element", svg: `<svg><style><script>alert(1)</script></style></svg>`},
+		{name: "style tag @import", svg: `<svg><style>@import "https://evil.example/x.css";</style></svg>`},
+		{name: "style tag external url", svg: `<svg><style>.a{background:url("https://evil.example/beacon.png")}</style></svg>`},
+		{name: "style tag data image url", svg: `<svg><style>.a{background:url("data:image/svg+xml;base64,PHN2Zz4=")}</style></svg>`},
+		{name: "style tag image-set", svg: `<svg><style>.a{background:image-set("https://evil.example/a" 1x)}</style></svg>`},
+		{name: "style tag backslash escape", svg: `<svg><style>.a{background:\75 rl(https://evil.example/a)}</style></svg>`},
 		{name: "xml proc inst", svg: `<?xml-stylesheet href="https://evil.example/x.css"?><svg/>`},
 		{name: "xml doctype", svg: `<!DOCTYPE svg><svg/>`},
 	}

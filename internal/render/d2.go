@@ -42,13 +42,13 @@ var diagramTmpl = template.Must(template.New("diagram").Parse(
 		`<div class="braid-diagram-toolbar">` +
 		`<button type="button" class="braid-diagram-zoom-btn" popovertarget="{{ .PopoverID }}" popovertargetaction="show" aria-label="Expand {{ .AriaLabel }}">Expand</button>` +
 		`</div>` +
-		`<div class="braid-diagram-canvas">{{ .InlineSVG }}</div>` +
+		`<div class="braid-diagram-canvas" tabindex="0">{{ .InlineSVG }}</div>` +
 		`<dialog id="{{ .PopoverID }}" class="braid-diagram-popover" popover="auto" aria-label="Expanded {{ .AriaLabel }}">` +
 		`<div class="braid-diagram-popover-bar">` +
 		`<span class="braid-diagram-popover-title">{{ .AriaLabel }}</span>` +
 		`<button type="button" class="braid-diagram-close-btn" popovertarget="{{ .PopoverID }}" popovertargetaction="hide">Close</button>` +
 		`</div>` +
-		`<div class="braid-diagram-popover-canvas">{{ .ZoomSVG }}</div>` +
+		`<div class="braid-diagram-popover-canvas" tabindex="0">{{ .ZoomSVG }}</div>` +
 		`</dialog>` +
 		`</figure>`,
 ))
@@ -79,8 +79,8 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 		}, nil
 	}
 
-	// Pin styling, layout, fit-to-screen scale, and non-animated compilation here so
-	// d2svg inherits them from diagram.Config and vars.d2-config cannot override them.
+	// Pin styling, layout, scale, and non-animated compilation here so d2svg inherits
+	// them from diagram.Config and vars.d2-config cannot override them.
 	compileOpts := &d2lib.CompileOptions{
 		Layout:             new(defaultDiagramLayout),
 		LayoutFunc:         d2dagrelayout.DefaultLayout,
@@ -90,7 +90,7 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 		ThemeOverrides:     &d2target.ThemeOverrides{},
 		DarkThemeOverrides: &d2target.ThemeOverrides{},
 		Pad:                new(defaultDiagramPad),
-		Scale:              new(-1.0),
+		Scale:              new(1.0),
 		AnimateTweens:      new(false),
 		// Leave FS nil to disable @imports outside internal/resolver, and leave Ruler nil
 		// so each compile allocates a goroutine-safe ruler while sharing font atlases.
@@ -110,17 +110,18 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 
 	// Compile once, serialize SVG twice with distinct salts so inline and popover copies
 	// never share DOM IDs or unscoped CSS overlay rules under zero-JS rendering.
-	inlineSVG, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "inline")
+	// Inline uses Scale 1.0 (intrinsic size, shrinking via max-inline-size: 100%);
+	// zoom uses Scale -1.0 + Center so the lightbox fits both wide and portrait diagrams.
+	inlineSVG, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "inline", 1.0, false)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
 	}
 
-	zoomSVG, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "zoom")
+	zoomSVG, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "zoom", -1.0, true)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
 	}
 
-	var out bytes.Buffer
 	view := diagramView{
 		AriaLabel: diagramAriaLabel(diagram, diagramNum),
 		PopoverID: fmt.Sprintf("d2-zoom-%d", diagramNum),
@@ -129,12 +130,12 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 		//nolint:gosec // G203: D2 SVG output is structurally verified zero-JS and offline-safe via sanitizeAndScopeSVG.
 		ZoomSVG: template.HTML(zoomSVG),
 	}
-	if err := diagramTmpl.Execute(&out, view); err != nil {
-		return "", nil, fmt.Errorf("execute diagram template: %w", err)
+	rendered, err := execHTML(diagramTmpl, view, "diagram template")
+	if err != nil {
+		return "", nil, err
 	}
 
-	//nolint:gosec // G203: Output is produced by html/template wrapping verified zero-JS SVGs.
-	return template.HTML(out.String()), nil, nil
+	return rendered, nil, nil
 }
 
 func renderSVGVariant(
@@ -143,6 +144,8 @@ func renderSVGVariant(
 	diagram *d2target.Diagram,
 	diagramNum int,
 	variant string,
+	scale float64,
+	center bool,
 ) (string, []spec.ValidationError, error) {
 	salt := fmt.Sprintf("braid-d2-%d-%s", diagramNum, variant)
 	// Leave Title empty so d2svg only sets role="img" + <title> when the author sets
@@ -152,6 +155,8 @@ func renderSVGVariant(
 		NoXMLTag:    new(true),
 		OmitVersion: new(true),
 		Salt:        &salt,
+		Scale:       &scale,
+		Center:      &center,
 	}
 
 	rawSVG, err := d2svg.RenderContext(ctx, diagram, renderOpts)
@@ -331,6 +336,7 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 	var out strings.Builder
 	out.Grow(len(rawSVG) + 256)
 	styleDepth := 0
+	var styleBuf strings.Builder
 
 	for {
 		tok, tokErr := dec.Token()
@@ -338,7 +344,7 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 			return out.String(), "", "", nil
 		}
 		if tokErr != nil {
-			return "", fmt.Sprintf("invalid SVG XML: %v", tokErr), hintD2OfflineMarkup, nil
+			return "", "", "", fmt.Errorf("parse svg xml: %w", tokErr)
 		}
 
 		switch t := tok.(type) {
@@ -347,6 +353,9 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 		case xml.Directive:
 			return "", "contains XML directive", hintD2OfflineMarkup, nil
 		case xml.StartElement:
+			if styleDepth > 0 {
+				return "", fmt.Sprintf("contains nested <%s> element inside <style>", t.Name.Local), hintD2OfflineMarkup, nil
+			}
 			local := strings.ToLower(t.Name.Local)
 			if isDisallowedSVGElement(local) {
 				return "", fmt.Sprintf("contains <%s> element", t.Name.Local), hintD2OfflineMarkup, nil
@@ -399,18 +408,22 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 		case xml.EndElement:
 			if strings.EqualFold(t.Name.Local, "style") && styleDepth > 0 {
 				styleDepth--
+				if styleDepth == 0 {
+					css := styleBuf.String()
+					styleBuf.Reset()
+					if reason, hint := validateSVGStyleCSS(css); reason != "" {
+						return "", reason, hint, nil
+					}
+					out.WriteString(scopeStyleBlock(css, diagramHash, prefix, unscoped))
+				}
 			}
 			out.WriteString("</")
 			out.WriteString(t.Name.Local)
 			out.WriteByte('>')
 		case xml.CharData:
 			if styleDepth > 0 {
-				css := string(t)
-				if strings.Contains(strings.ToLower(css), "</style") {
-					return "", "contains </style breakout inside <style>", hintD2OfflineMarkup, nil
-				}
-				css = scopeStyleBlock(css, diagramHash, prefix, unscoped)
-				out.WriteString(css)
+				// Accumulate the full <style> body so comments/CDATA cannot split forbidden sequences.
+				styleBuf.Write(t)
 			} else if err := xml.EscapeText(&out, t); err != nil {
 				return "", "", "", fmt.Errorf("escape svg text: %w", err)
 			}
@@ -497,6 +510,44 @@ func formatXMLAttrName(name xml.Name) string {
 	}
 }
 
+// validateSVGStyleCSS enforces HTML5 foreign-content safety and offline invariants
+// on accumulated <svg><style> blocks. In HTML5, <svg><style> stays in foreign-content
+// DATA state (not RAWTEXT), so any unescaped '<' can start a live <script> element.
+func validateSVGStyleCSS(css string) (reason, hint string) {
+	if strings.ContainsRune(css, '<') {
+		return "contains disallowed '<' markup inside <style>", hintD2OfflineMarkup
+	}
+	if strings.ContainsRune(css, '\\') {
+		return "contains disallowed CSS backslash escape inside <style>", hintD2OfflineMarkup
+	}
+
+	lower := strings.ToLower(css)
+	if strings.Contains(lower, "@import") || strings.Contains(lower, "image-set(") {
+		return "contains external CSS reference inside <style>", hintD2OfflineMarkup
+	}
+
+	for rest := lower; ; {
+		idx := strings.Index(rest, "url(")
+		if idx == -1 {
+			return "", ""
+		}
+		after := strings.TrimLeft(rest[idx+4:], " \t\r\n")
+		if strings.HasPrefix(after, "'") || strings.HasPrefix(after, `"`) {
+			after = strings.TrimLeft(after[1:], " \t\r\n")
+		}
+		if !isAllowedStyleURLTarget(after) {
+			return "contains external CSS url() inside <style>", hintD2OfflineMarkup
+		}
+		rest = rest[idx+4:]
+	}
+}
+
+func isAllowedStyleURLTarget(lowerTarget string) bool {
+	return strings.HasPrefix(lowerTarget, "#") ||
+		strings.HasPrefix(lowerTarget, "data:application/font-woff;base64,") ||
+		strings.HasPrefix(lowerTarget, "data:font/woff2;base64,")
+}
+
 // hasDisallowedCSSRef blocks external CSS fetches (url(...), image-set(...)) and
 // backslash escape obfuscation inside style/paint attributes while permitting local
 // fragment references like url(#shadow-filter).
@@ -558,14 +609,17 @@ func rewriteIDList(val, prefix string, unscoped map[string]struct{}) string {
 	return strings.Join(fields, " ")
 }
 
+// rewriteCSSURLRefs updates local fragment references inside CSS url(...) values
+// (e.g. filter="url(#shadow-filter)" -> filter="url(#braid-d2-1-inline-shadow-filter)")
+// when the referenced ID lacked D2's per-diagram salt hash.
 func rewriteCSSURLRefs(val, prefix string, unscoped map[string]struct{}) string {
-	if len(unscoped) == 0 || !strings.Contains(val, "url(") {
+	if len(unscoped) == 0 || indexFoldURL(val) == -1 {
 		return val
 	}
 	var out strings.Builder
 	rest := val
 	for {
-		idx := strings.Index(rest, "url(")
+		idx := indexFoldURL(rest)
 		if idx == -1 {
 			out.WriteString(rest)
 			return out.String()
@@ -602,6 +656,18 @@ func rewriteCSSURLRefs(val, prefix string, unscoped map[string]struct{}) string 
 		out.WriteByte(')')
 		rest = rest[closeIdx+1:]
 	}
+}
+
+func indexFoldURL(s string) int {
+	for i := 0; i+4 <= len(s); i++ {
+		if (s[i] == 'u' || s[i] == 'U') &&
+			(s[i+1] == 'r' || s[i+1] == 'R') &&
+			(s[i+2] == 'l' || s[i+2] == 'L') &&
+			s[i+3] == '(' {
+			return i
+		}
+	}
+	return -1
 }
 
 // scopeStyleBlock prefixes D2's unscoped overlay/markdown/appendix CSS rules with
