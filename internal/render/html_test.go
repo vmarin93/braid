@@ -1,0 +1,649 @@
+package render_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"unicode"
+
+	"github.com/google/go-cmp/cmp"
+	"golang.org/x/net/html"
+
+	"github.com/vmarin93/braid/internal/assets"
+	"github.com/vmarin93/braid/internal/parser"
+	"github.com/vmarin93/braid/internal/render"
+	"github.com/vmarin93/braid/internal/resolver"
+	"github.com/vmarin93/braid/internal/spec"
+)
+
+func TestRender_EndToEndSampleExplainer(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := findTestRepoRoot(t)
+	rootFS, err := os.OpenRoot(repoRoot)
+	if err != nil {
+		t.Fatalf("open repo root: %v", err)
+	}
+	defer func() { _ = rootFS.Close() }()
+
+	src, err := rootFS.ReadFile("testdata/sample-explainer.md")
+	if err != nil {
+		t.Fatalf("read sample explainer: %v", err)
+	}
+
+	doc, parseErrs := parser.Parse(src)
+	if len(parseErrs) > 0 {
+		t.Fatalf("parse sample explainer unexpected errors:\n%s", parseErrs.Error())
+	}
+
+	fileResolver, err := resolver.NewFileResolver(repoRoot)
+	if err != nil {
+		t.Fatalf("create file resolver: %v", err)
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, fileResolver)
+	if err != nil {
+		t.Fatalf("Render() unexpected runtime error: %v", err)
+	}
+	if len(valErrs) > 0 {
+		t.Fatalf("Render() unexpected validation errors:\n%s", valErrs.Error())
+	}
+
+	wantCounts := struct {
+		Chapters int
+		Blocks   int
+		Diagrams int
+		Snippets int
+	}{
+		Chapters: 3,
+		Blocks:   9, // 1 d2 + 1 cards + 1 steps + 2 snippets + 1 chart + 3 callouts
+		Diagrams: 1,
+		Snippets: 2,
+	}
+	gotCounts := struct {
+		Chapters int
+		Blocks   int
+		Diagrams int
+		Snippets int
+	}{
+		Chapters: res.ChapterCount,
+		Blocks:   res.BlockCount,
+		Diagrams: res.DiagramCount,
+		Snippets: res.SnippetCount,
+	}
+	if diff := cmp.Diff(wantCounts, gotCounts); diff != "" {
+		t.Errorf("Render() stats mismatch (-want +got):\n%s", diff)
+	}
+
+	out := string(res.HTML)
+	assertValidZeroJSHTML(t, res.HTML)
+
+	for _, want := range []string{
+		"<!DOCTYPE html>",
+		`<meta name="color-scheme" content="light dark">`,
+		`<title>Invoice Calculator Walkthrough</title>`,
+		`<h1 class="braid-hero-title">Invoice Calculator Walkthrough</h1>`,
+		`data-tone="positive"`,
+		`data-tone="warning"`,
+		`data-tone="danger"`,
+		`href="#architecture-data-flow"`,
+		`href="#calculation-pipeline"`,
+		`href="#rounding-concurrency-quirks"`,
+		`<fieldset class="braid-callout-filter">`,
+		`class="braid-chapter braid-callout-scope" id="rounding-concurrency-quirks"`,
+		`data-filter="all"`,
+		`data-filter="info"`,
+		`data-filter="warning"`,
+		`data-filter="danger"`,
+		`popover="auto"`,
+		`<svg`,
+		`braid-chart-stacked-bar`,
+		`braid-cards-grid`,
+		`braid-steps-list`,
+		`braid-snippet-collapsible`,
+		`testdata/sample-src/invoice.go`,
+		`roundHalfUpBP`,
+		`c.seen[key]`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered HTML missing expected content %q", want)
+		}
+	}
+
+	// Sample explainer has no tip callouts, so the tip filter pill must be omitted from the body.
+	body := htmlBody(t, out)
+	if strings.Contains(body, `data-filter="tip"`) {
+		t.Errorf("rendered body unexpectedly included unused tip filter option")
+	}
+
+	// Filter bar must sit inside Chapter 3 right before its callouts, not above Chapter 1.
+	ch3Idx := strings.Index(body, `id="rounding-concurrency-quirks"`)
+	filterIdx := strings.Index(body, `<fieldset class="braid-callout-filter">`)
+	firstCalloutIdx := strings.Index(body, `class="braid-callout `)
+	if ch3Idx < 0 || filterIdx < ch3Idx || firstCalloutIdx < filterIdx {
+		t.Errorf("expected callout filter bar inside chapter 3 right before its first callout (ch3=%d filter=%d callout=%d)",
+			ch3Idx, filterIdx, firstCalloutIdx)
+	}
+
+	// Deterministic compilation check: repeated renders produce byte-identical HTML.
+	res2, valErrs2, err := render.Render(t.Context(), doc, fileResolver)
+	if err != nil {
+		t.Fatalf("second Render() unexpected runtime error: %v", err)
+	}
+	if len(valErrs2) > 0 {
+		t.Fatalf("second Render() unexpected validation errors:\n%s", valErrs2.Error())
+	}
+	if diff := cmp.Diff(string(res.HTML), string(res2.HTML)); diff != "" {
+		t.Errorf("Render() is not deterministic (-first +second):\n%s", diff)
+	}
+}
+
+func TestRender_CalloutFilterThreshold(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		severities     []spec.CalloutSeverity
+		wantFilterBar  bool
+		wantPresentIDs []string
+		wantAbsentIDs  []string
+	}{
+		{
+			name:          "zero callouts omits filter bar",
+			severities:    nil,
+			wantFilterBar: false,
+		},
+		{
+			name:          "single callout omits filter bar",
+			severities:    []spec.CalloutSeverity{spec.CalloutSeverityWarning},
+			wantFilterBar: false,
+		},
+		{
+			name:          "multiple callouts of same severity omits filter bar",
+			severities:    []spec.CalloutSeverity{spec.CalloutSeverityInfo, spec.CalloutSeverityInfo},
+			wantFilterBar: false,
+		},
+		{
+			name:           "two distinct severities shows only present filter options",
+			severities:     []spec.CalloutSeverity{spec.CalloutSeverityDanger, spec.CalloutSeverityTip},
+			wantFilterBar:  true,
+			wantPresentIDs: []string{`data-filter="all"`, `data-filter="tip"`, `data-filter="danger"`},
+			wantAbsentIDs:  []string{`data-filter="info"`, `data-filter="warning"`},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			nodes := make([]spec.Node, 0, len(tc.severities))
+			for _, sev := range tc.severities {
+				nodes = append(nodes, &spec.CalloutBlock{
+					Severity: sev,
+					Title:    "Note " + string(sev),
+					Body:     "Body text.",
+				})
+			}
+
+			doc := spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Filter Test"},
+				IntroNodes:  nodes,
+			}
+
+			res, valErrs, err := render.Render(t.Context(), doc, nil)
+			if err != nil {
+				t.Fatalf("Render() error: %v", err)
+			}
+			if len(valErrs) > 0 {
+				t.Fatalf("Render() validation errors: %v", valErrs)
+			}
+
+			assertValidZeroJSHTML(t, res.HTML)
+			body := htmlBody(t, string(res.HTML))
+			gotFilterBar := strings.Contains(body, `<fieldset class="braid-callout-filter">`)
+			if gotFilterBar != tc.wantFilterBar {
+				t.Fatalf("filter bar presence = %v, want %v", gotFilterBar, tc.wantFilterBar)
+			}
+			for _, attr := range tc.wantPresentIDs {
+				if !strings.Contains(body, attr) {
+					t.Errorf("missing expected filter option %q", attr)
+				}
+			}
+			for _, attr := range tc.wantAbsentIDs {
+				if strings.Contains(body, attr) {
+					t.Errorf("unexpected filter option %q", attr)
+				}
+			}
+		})
+	}
+
+	t.Run("multiple chapters get independent filter groups placed directly before first callout", func(t *testing.T) {
+		t.Parallel()
+
+		doc := spec.Document{
+			Frontmatter: spec.Frontmatter{Title: "Scoped Filters"},
+			Chapters: []spec.Chapter{
+				{
+					Number: 1,
+					ID:     "first",
+					Title:  "First",
+					Nodes: []spec.Node{
+						&spec.MarkdownBlock{Source: "Lead-in prose."},
+						&spec.CalloutBlock{Severity: spec.CalloutSeverityInfo, Title: "I", Body: "Info."},
+						&spec.CalloutBlock{Severity: spec.CalloutSeverityWarning, Title: "W", Body: "Warn."},
+					},
+				},
+				{
+					Number: 2,
+					ID:     "second",
+					Title:  "Second",
+					Nodes: []spec.Node{
+						&spec.CalloutBlock{Severity: spec.CalloutSeverityTip, Title: "T", Body: "Tip."},
+						&spec.CalloutBlock{Severity: spec.CalloutSeverityDanger, Title: "D", Body: "Danger."},
+					},
+				},
+			},
+		}
+
+		res, valErrs, err := render.Render(t.Context(), doc, nil)
+		if err != nil || len(valErrs) > 0 {
+			t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+		}
+
+		assertValidZeroJSHTML(t, res.HTML)
+		body := htmlBody(t, string(res.HTML))
+		for _, want := range []string{
+			`name="braid-callout-filter-ch-1"`,
+			`name="braid-callout-filter-ch-2"`,
+			`<span>All</span> <span class="braid-filter-count">2</span>`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("missing expected filter markup %q", want)
+			}
+		}
+		proseIdx := strings.Index(body, "Lead-in prose.")
+		filterIdx := strings.Index(body, `name="braid-callout-filter-ch-1"`)
+		calloutIdx := strings.Index(body, `data-severity="info"`)
+		if proseIdx < 0 || filterIdx < proseIdx || calloutIdx < filterIdx {
+			t.Errorf("expected filter bar between prose and first callout (prose=%d filter=%d callout=%d)",
+				proseIdx, filterIdx, calloutIdx)
+		}
+	})
+}
+
+func TestRender_FallbacksAndDefaults(t *testing.T) {
+	t.Parallel()
+
+	t.Run("empty document renders clean default shell", func(t *testing.T) {
+		t.Parallel()
+
+		res, valErrs, err := render.Render(t.Context(), spec.Document{}, nil)
+		if err != nil || len(valErrs) > 0 {
+			t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+		}
+
+		assertValidZeroJSHTML(t, res.HTML)
+		out := string(res.HTML)
+		if !strings.Contains(out, `<title>Walkthrough</title>`) {
+			t.Errorf("expected default title fallback")
+		}
+		if !strings.Contains(out, `class="braid-shell braid-shell-single"`) {
+			t.Errorf("expected single-column shell when no chapters exist")
+		}
+		if strings.Contains(out, `<aside class="braid-sidebar">`) {
+			t.Errorf("expected sidebar TOC to be omitted when no chapters exist")
+		}
+	})
+
+	t.Run("missing frontmatter title falls back to first chapter title and empty metric tone defaults to neutral", func(t *testing.T) {
+		t.Parallel()
+
+		doc := spec.Document{
+			Frontmatter: spec.Frontmatter{
+				Metrics: []spec.Metric{{Label: "Packages", Value: "5"}},
+			},
+			Chapters: []spec.Chapter{
+				{
+					Number: 1,
+					ID:     "pipeline-overview",
+					Title:  "Pipeline Overview",
+					Nodes:  []spec.Node{&spec.MarkdownBlock{Source: "Hello."}},
+				},
+			},
+		}
+
+		res, valErrs, err := render.Render(t.Context(), doc, nil)
+		if err != nil || len(valErrs) > 0 {
+			t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+		}
+
+		assertValidZeroJSHTML(t, res.HTML)
+		out := string(res.HTML)
+		if !strings.Contains(out, `<title>Pipeline Overview</title>`) {
+			t.Errorf("expected first chapter title fallback in <title>")
+		}
+		if !strings.Contains(out, `data-tone="neutral"`) {
+			t.Errorf("expected empty metric tone to default to neutral")
+		}
+		if !strings.Contains(out, `<aside class="braid-sidebar">`) {
+			t.Errorf("expected sidebar TOC when chapters exist")
+		}
+	})
+}
+
+func TestRender_IDSanitizationAndCollisionSafety(t *testing.T) {
+	t.Parallel()
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{
+			Title:    `Walkthrough <script>alert(1)</script>`,
+			Subtitle: `Sub "quoted" & <img src=x onerror=alert(1)>`,
+			Metrics: []spec.Metric{
+				{Label: `<b>Metric</b>`, Value: `100%`, Tone: spec.MetricTonePositive},
+			},
+		},
+		IntroNodes: []spec.Node{
+			&spec.DiagramBlock{
+				BlockIndex: 1,
+				SourceLine: 5,
+				Source:     "a: {style.shadow: true}\na -> b",
+			},
+		},
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "braid-main", // collides with reserved <main id="braid-main">
+				Title:  `Reserved <script>Collision</script>`,
+				Nodes: []spec.Node{
+					&spec.DiagramBlock{
+						BlockIndex: 2,
+						SourceLine: 15,
+						Source:     "x -> y",
+					},
+				},
+			},
+			{
+				Number: 2,
+				ID:     "d2-zoom-2", // collides with the second diagram's popover ID
+				Title:  "Diagram Popover Collision",
+				Nodes:  []spec.Node{&spec.MarkdownBlock{Source: "No collision."}},
+			},
+			{
+				Number: 3,
+				ID:     "my chapter <bad id>", // spaces and HTML chars must be slug-sanitized
+				Title:  "Adversarial ID",
+				Nodes:  []spec.Node{&spec.MarkdownBlock{Source: "Sanitized."}},
+			},
+			{
+				Number: 4,
+				ID:     "braid-d2-1-inline-shadow-filter", // collides with D2 internal SVG <filter id>
+				Title:  "SVG Internal ID Collision",
+				Nodes:  []spec.Node{&spec.MarkdownBlock{Source: "Still unique."}},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, nil)
+	if err != nil || len(valErrs) > 0 {
+		t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+	}
+
+	assertValidZeroJSHTML(t, res.HTML)
+	body := htmlBody(t, string(res.HTML))
+	for _, want := range []string{
+		`id="d2-zoom-1"`,
+		`id="d2-zoom-2"`,
+		`id="braid-main-2"`,
+		`id="d2-zoom-2-2"`,
+		`id="my-chapter-bad-id"`,
+		`href="#my-chapter-bad-id"`,
+		`id="braid-d2-1-inline-shadow-filter-2"`,
+		`&lt;script&gt;alert(1)&lt;/script&gt;`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing expected sanitized/unique markup %s", want)
+		}
+	}
+}
+
+func TestRender_AccumulatesAllValidationErrorsInOnePass(t *testing.T) {
+	t.Parallel()
+
+	reader := stubSnippetReader{
+		errs: map[string]error{
+			"missing.go": fmt.Errorf("missing.go: %w", os.ErrNotExist),
+			"small.go":   fmt.Errorf("small.go lines 1-50 exceed file length (5 lines): %w", resolver.ErrLineOutOfRange),
+		},
+	}
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{Title: "Broken Doc"},
+		IntroNodes: []spec.Node{
+			&spec.DiagramBlock{
+				BlockIndex: 1,
+				SourceLine: 10,
+				Source:     `a -> "unclosed`,
+			},
+		},
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "broken",
+				Title:  "Broken Chapter",
+				Nodes: []spec.Node{
+					&spec.SnippetBlock{
+						BlockIndex: 2,
+						SourceLine: 20,
+						File:       "missing.go",
+						Lines:      "1-3",
+						StartLine:  1,
+						EndLine:    3,
+					},
+					&spec.SnippetBlock{
+						BlockIndex: 3,
+						SourceLine: 30,
+						File:       "small.go",
+						Lines:      "1-50",
+						StartLine:  1,
+						EndLine:    50,
+					},
+				},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, reader)
+	if err != nil {
+		t.Fatalf("Render() unexpected runtime error: %v", err)
+	}
+	if len(res.HTML) != 0 {
+		t.Errorf("expected empty HTML when validation errors occur, got %d bytes", len(res.HTML))
+	}
+	if len(valErrs) != 3 {
+		t.Fatalf("expected 3 accumulated validation errors, got %d:\n%s", len(valErrs), valErrs.Error())
+	}
+
+	gotTypes := []string{valErrs[0].BlockType, valErrs[1].BlockType, valErrs[2].BlockType}
+	wantTypes := []string{"d2", "snippet", "snippet"}
+	if diff := cmp.Diff(wantTypes, gotTypes); diff != "" {
+		t.Errorf("validation error block types mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRender_RuntimeErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil context", func(t *testing.T) {
+		t.Parallel()
+		//nolint:staticcheck // Intentionally testing nil context guard.
+		_, _, err := render.Render(nil, spec.Document{}, nil)
+		if err == nil {
+			t.Fatal("expected error for nil context")
+		}
+	})
+
+	t.Run("canceled context", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		_, _, err := render.Render(ctx, spec.Document{}, nil)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+	})
+
+	t.Run("invalid metric tone", func(t *testing.T) {
+		t.Parallel()
+		doc := spec.Document{
+			Frontmatter: spec.Frontmatter{
+				Metrics: []spec.Metric{{Label: "X", Value: "1", Tone: spec.MetricTone("bogus")}},
+			},
+		}
+		_, _, err := render.Render(t.Context(), doc, nil)
+		if err == nil {
+			t.Fatal("expected error for invalid metric tone")
+		}
+	})
+
+	t.Run("nil node", func(t *testing.T) {
+		t.Parallel()
+		doc := spec.Document{
+			IntroNodes: []spec.Node{nil},
+		}
+		_, _, err := render.Render(t.Context(), doc, nil)
+		if err == nil {
+			t.Fatal("expected error for nil node")
+		}
+	})
+}
+
+func TestEmbeddedStyleCSS_SafeAndOffline(t *testing.T) {
+	t.Parallel()
+
+	css := assets.StyleCSS
+	if strings.TrimSpace(css) == "" {
+		t.Fatal("embedded StyleCSS is empty")
+	}
+
+	lower := strings.ToLower(css)
+	for _, forbidden := range []string{"</style", "<script", "@import", "url(", "image-set("} {
+		if strings.Contains(lower, forbidden) {
+			t.Errorf("embedded style.css contains disallowed sequence %q", forbidden)
+		}
+	}
+}
+
+func assertValidZeroJSHTML(t *testing.T, docBytes []byte) {
+	t.Helper()
+
+	root, err := html.Parse(bytes.NewReader(docBytes))
+	if err != nil {
+		t.Fatalf("parse rendered HTML: %v", err)
+	}
+
+	seenIDs := make(map[string]bool)
+	var idRefs []string
+
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			tag := strings.ToLower(n.Data)
+			switch tag {
+			case "script", "iframe", "object", "embed", "link", "base":
+				t.Errorf("rendered HTML contains forbidden <%s> element", tag)
+			}
+
+			for _, attr := range n.Attr {
+				key := strings.ToLower(attr.Key)
+				val := attr.Val
+				if len(key) > 2 && strings.HasPrefix(key, "on") {
+					t.Errorf("rendered HTML contains forbidden inline event handler %q on <%s>", attr.Key, n.Data)
+				}
+				if tag == "meta" && key == "http-equiv" && strings.EqualFold(strings.TrimSpace(val), "refresh") {
+					t.Errorf("rendered HTML contains forbidden <meta http-equiv=%q>", val)
+				}
+				switch key {
+				case "id":
+					if val == "" {
+						continue
+					}
+					if strings.IndexFunc(val, unicode.IsSpace) != -1 {
+						t.Errorf("rendered HTML contains whitespace in id %q on <%s>", val, n.Data)
+					}
+					if seenIDs[val] {
+						t.Errorf("rendered HTML contains duplicate element id %q", val)
+					}
+					seenIDs[val] = true
+				case "aria-labelledby":
+					for ref := range strings.FieldsSeq(val) {
+						idRefs = append(idRefs, ref)
+					}
+				case "popovertarget":
+					if val != "" {
+						idRefs = append(idRefs, val)
+					}
+				case "href", "xlink:href", "src", "action", "formaction":
+					trimmed := strings.ToLower(strings.TrimSpace(val))
+					for _, bad := range []string{"javascript:", "vbscript:", "data:"} {
+						if strings.HasPrefix(trimmed, bad) {
+							t.Errorf("rendered HTML contains forbidden URL scheme %q in %s on <%s>", val, attr.Key, n.Data)
+						}
+					}
+					if tag == "a" && key == "href" && strings.HasPrefix(val, "#") && len(val) > 1 {
+						idRefs = append(idRefs, val[1:])
+					}
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(root)
+
+	for _, ref := range idRefs {
+		if !seenIDs[ref] {
+			t.Errorf("rendered HTML contains broken internal reference to missing id %q", ref)
+		}
+	}
+}
+
+func htmlBody(t *testing.T, doc string) string {
+	t.Helper()
+
+	_, body, ok := strings.Cut(doc, "<body>")
+	if !ok {
+		t.Fatalf("rendered HTML missing <body> tag")
+	}
+	return body
+}
+
+func findTestRepoRoot(t *testing.T) string {
+	t.Helper()
+
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get working directory: %v", err)
+	}
+	root, err := resolver.FindRoot(wd)
+	if err != nil {
+		t.Fatalf("find repo root from %q: %v", wd, err)
+	}
+	return root
+}
+
+type stubSnippetReader struct {
+	errs map[string]error
+}
+
+func (s stubSnippetReader) ReadSlice(relPath string, _, _ int) (resolver.SliceResult, error) {
+	if err, ok := s.errs[relPath]; ok {
+		return resolver.SliceResult{}, err
+	}
+	return resolver.SliceResult{}, fmt.Errorf("%q: %w", relPath, os.ErrNotExist)
+}

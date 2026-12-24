@@ -90,6 +90,14 @@ lines: 54-72
 highlight: [59, 61, 69]
 ```
 
+```snippet
+title: Half-up integer basis-point rounding helper
+file: testdata/sample-src/invoice.go
+lines: 76-81
+highlight: [80]
+collapsed: true
+```
+
 ### Example Breakdown ($100.00 gross, 10% discount, 19% VAT)
 
 | Field | Formula | Result (cents) |
@@ -131,12 +139,4 @@ body: Calculate reads and writes c.seen without synchronization. Wrap c.seen wit
 severity: info
 title: Empty idempotency key bypasses caching
 body: Passing key == "" skips storing the result in c.seen (line 69), allowing preview calculations without polluting memory.
-```
-
-```snippet
-title: Half-up integer basis-point rounding helper
-file: testdata/sample-src/invoice.go
-lines: 76-81
-highlight: [80]
-collapsed: true
 ```
