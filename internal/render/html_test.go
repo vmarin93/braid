@@ -655,3 +655,73 @@ func (s stubSnippetReader) ReadSlice(relPath string, _, _ int) (resolver.SliceRe
 	}
 	return resolver.SliceResult{}, fmt.Errorf("%q: %w", relPath, os.ErrNotExist)
 }
+
+func TestRender_CompareBlockCountsAndNoCalloutFilter(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := findTestRepoRoot(t)
+	fileResolver, err := resolver.NewFileResolver(repoRoot)
+	if err != nil {
+		t.Fatalf("create file resolver: %v", err)
+	}
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{Title: "Compare Integration"},
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "patterns",
+				Title:  "Patterns",
+				Nodes: []spec.Node{
+					&spec.CompareBlock{
+						BlockIndex: 1,
+						SourceLine: 5,
+						Title:      "Half-Up Rounding",
+						Before: spec.CompareSide{
+							Title: "Naive",
+							Lang:  "go",
+							Code:  "tax := int64(float64(net) * 0.19)\n",
+						},
+						After: spec.CompareSide{
+							Title:     "Actual",
+							File:      "testdata/sample-src/invoice.go",
+							Lines:     "76-81",
+							StartLine: 76,
+							EndLine:   81,
+							Highlight: []int{80},
+						},
+						Why: "Integer basis points eliminate float drift.",
+					},
+					&spec.CalloutBlock{
+						BlockIndex: 2,
+						SourceLine: 20,
+						Severity:   spec.CalloutSeverityWarning,
+						Title:      "Single warning",
+						Body:       "Only one callout severity exists in this chapter.",
+					},
+				},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, fileResolver)
+	if err != nil {
+		t.Fatalf("Render() unexpected error: %v", err)
+	}
+	if len(valErrs) > 0 {
+		t.Fatalf("Render() unexpected validation errors:\n%s", valErrs.Error())
+	}
+
+	if res.BlockCount != 2 || res.SnippetCount != 1 {
+		t.Errorf("Render() counts = (blocks=%d, snippets=%d), want (2, 1)", res.BlockCount, res.SnippetCount)
+	}
+
+	assertValidZeroJSHTML(t, res.HTML)
+	body := htmlBody(t, string(res.HTML))
+	if strings.Contains(body, `braid-callout-filter`) {
+		t.Errorf("compare why bar unexpectedly triggered callout filter bar")
+	}
+	if !strings.Contains(body, `braid-compare-why`) || !strings.Contains(body, `roundHalfUpBP`) {
+		t.Errorf("rendered HTML missing expected compare panel or resolved file slice")
+	}
+}

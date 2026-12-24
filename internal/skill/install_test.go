@@ -255,9 +255,9 @@ func TestInstallRejectsUnsafeTargets(t *testing.T) {
 func TestEmbeddedSkillContract(t *testing.T) {
 	raw := skill.Content()
 
-	// Progressive-disclosure token budget guard (~500-650 tokens).
-	if words := len(strings.Fields(raw)); words > 550 {
-		t.Errorf("SKILL.md word count = %d, exceeds concise budget (550 words)", words)
+	// Progressive-disclosure token budget guard (~650-850 tokens).
+	if words := len(strings.Fields(raw)); words > 700 {
+		t.Errorf("SKILL.md word count = %d, exceeds concise budget (700 words)", words)
 	}
 
 	// Validate SKILL.md YAML frontmatter.
@@ -298,7 +298,7 @@ func TestEmbeddedSkillContract(t *testing.T) {
 		collectNodes(ch.Nodes)
 	}
 
-	wantBlocks := []string{"d2", "snippet", "cards", "steps", "chart", "callout"}
+	wantBlocks := []string{"d2", "snippet", "compare", "cards", "steps", "chart", "callout"}
 	for _, bt := range wantBlocks {
 		if !seenBlocks[bt] {
 			t.Errorf("SKILL.md is missing a valid %q example block", bt)

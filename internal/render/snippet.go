@@ -69,12 +69,12 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 		return "", nil, errors.New("render snippet: block is nil")
 	}
 	if reader == nil {
-		return "", []spec.ValidationError{missingRootValidationError(block)}, nil
+		return "", []spec.ValidationError{missingRootError(block.BlockMeta, block.BlockType())}, nil
 	}
 
 	slice, err := reader.ReadSlice(block.File, block.StartLine, block.EndLine)
 	if err != nil {
-		if valErr, ok := mapSnippetReadError(block, err); ok {
+		if valErr, ok := mapSliceReadError(block.BlockMeta, block.BlockType(), block.File, "", err); ok {
 			return "", []spec.ValidationError{valErr}, nil
 		}
 		return "", nil, fmt.Errorf("read snippet %q: %w", block.File, err)
@@ -221,11 +221,11 @@ func snippetAriaLabel(title, displayPath string, startLine, endLine int) string 
 	return fmt.Sprintf("Code snippet: %s, %s", displayPath, lineDesc)
 }
 
-func missingRootValidationError(block *spec.SnippetBlock) spec.ValidationError {
+func missingRootError(meta spec.BlockMeta, blockType string) spec.ValidationError {
 	return spec.ValidationError{
-		BlockIndex: block.BlockIndex,
-		BlockType:  block.BlockType(),
-		Line:       block.SourceLine,
+		BlockIndex: meta.BlockIndex,
+		BlockType:  blockType,
+		Line:       meta.SourceLine,
 		Message:    "cannot resolve snippet without a repository root",
 		Hint:       "run inside a git repository or pass --root to point at the repository root",
 	}
@@ -245,18 +245,22 @@ var snippetErrorHints = []struct {
 	{resolver.ErrFileTooLarge, "reference a smaller text source file"},
 }
 
-func mapSnippetReadError(block *spec.SnippetBlock, err error) (spec.ValidationError, bool) {
+func mapSliceReadError(meta spec.BlockMeta, blockType, file, msgPrefix string, err error) (spec.ValidationError, bool) {
 	valErr := spec.ValidationError{
-		BlockIndex: block.BlockIndex,
-		BlockType:  block.BlockType(),
-		Line:       block.SourceLine,
+		BlockIndex: meta.BlockIndex,
+		BlockType:  blockType,
+		Line:       meta.SourceLine,
 	}
 
 	switch {
 	case errors.Is(err, resolver.ErrResolverNotInitialized):
-		return missingRootValidationError(block), true
+		rootErr := missingRootError(meta, blockType)
+		if msgPrefix != "" {
+			rootErr.Message = msgPrefix + rootErr.Message
+		}
+		return rootErr, true
 	case errors.Is(err, os.ErrNotExist):
-		valErr.Message = fmt.Sprintf("snippet file %q not found", block.File)
+		valErr.Message = fmt.Sprintf("%ssnippet file %q not found", msgPrefix, file)
 		valErr.Hint = "verify the repository-relative path in file"
 		return valErr, true
 	case errors.Is(err, resolver.ErrAbsolutePath):
@@ -266,14 +270,14 @@ func mapSnippetReadError(block *spec.SnippetBlock, err error) (spec.ValidationEr
 			msg = base
 			hint = "try " + strings.TrimSuffix(suggestion, ")")
 		}
-		valErr.Message = msg
+		valErr.Message = msgPrefix + msg
 		valErr.Hint = hint
 		return valErr, true
 	}
 
 	for _, entry := range snippetErrorHints {
 		if errors.Is(err, entry.target) {
-			valErr.Message = err.Error()
+			valErr.Message = msgPrefix + err.Error()
 			valErr.Hint = entry.hint
 			return valErr, true
 		}

@@ -23,6 +23,7 @@ func TestNodeBlockTypes(t *testing.T) {
 		{node: &spec.StepsBlock{}, want: "steps"},
 		{node: &spec.CalloutBlock{}, want: "callout"},
 		{node: &spec.SnippetBlock{BlockIndex: 4, SourceLine: 68}, want: "snippet"},
+		{node: &spec.CompareBlock{BlockIndex: 5, SourceLine: 80}, want: "compare"},
 	}
 
 	for _, tc := range tests {
@@ -48,6 +49,7 @@ func TestNilReceivers(t *testing.T) {
 		{name: "StepsBlock", validate: (*spec.StepsBlock)(nil).Validate, blockType: "steps"},
 		{name: "CalloutBlock", validate: (*spec.CalloutBlock)(nil).Validate, blockType: "callout"},
 		{name: "SnippetBlock", validate: (*spec.SnippetBlock)(nil).Validate, blockType: "snippet"},
+		{name: "CompareBlock", validate: (*spec.CompareBlock)(nil).Validate, blockType: "compare"},
 	}
 
 	for _, tc := range tests {
@@ -723,5 +725,218 @@ func TestSnippetBlockRevalidationClearsStaleBounds(t *testing.T) {
 	}
 	if b.StartLine != 0 || b.EndLine != 0 {
 		t.Errorf("second Validate() left stale bounds (%d, %d), want (0, 0)", b.StartLine, b.EndLine)
+	}
+}
+
+func TestCompareBlockValidate(t *testing.T) {
+	tests := []struct {
+		name            string
+		block           spec.CompareBlock
+		wantBeforeStart int
+		wantBeforeEnd   int
+		wantAfterStart  int
+		wantAfterEnd    int
+		wantBeforeLang  string
+		wantAfterFile   string
+		wantErrs        []spec.ValidationError
+	}{
+		{
+			name: "valid inline before and file-backed after",
+			block: spec.CompareBlock{
+				Title:       "Separating main() from run()",
+				Description: "Keep process exit out of subcommand handlers.",
+				Before: spec.CompareSide{
+					Title:    "Anti-Pattern",
+					Subtitle: "Untestable & skips defers",
+					Lang:     " go ",
+					Code:     "func main() { os.Exit(2) }\n",
+				},
+				After: spec.CompareSide{
+					Title:     "Actual Implementation",
+					Subtitle:  "Pure, injectable, signal-aware",
+					File:      "  cmd/braid/main.go  ",
+					Lines:     "30-35",
+					Highlight: []int{31, 32},
+				},
+				WhyTitle: "Why This Matters",
+				Why:      "Keeps tests in-process and preserves defer cleanup.",
+			},
+			wantAfterStart: 30,
+			wantAfterEnd:   35,
+			wantBeforeLang: "go",
+			wantAfterFile:  "cmd/braid/main.go",
+		},
+		{
+			name: "valid both sides file-backed without optional fields",
+			block: spec.CompareBlock{
+				Before: spec.CompareSide{
+					Title: "Before",
+					File:  "a.go",
+					Lines: "10",
+				},
+				After: spec.CompareSide{
+					Title: "After",
+					File:  "b.go",
+					Lines: "20-25",
+				},
+			},
+			wantBeforeStart: 10,
+			wantBeforeEnd:   10,
+			wantAfterStart:  20,
+			wantAfterEnd:    25,
+			wantAfterFile:   "b.go",
+		},
+		{
+			name: "rejects missing sources, conflicting modes, highlight on inline, lang on file, and orphan why_title",
+			block: spec.CompareBlock{
+				Before: spec.CompareSide{
+					Title:     "Naive",
+					Lang:      "go",
+					Code:      "x := 1",
+					Highlight: []int{1},
+				},
+				After: spec.CompareSide{
+					Title:     "Actual",
+					Lang:      "go",
+					File:      `cmd\braid\main.go`,
+					Lines:     "35-30",
+					Highlight: []int{0},
+				},
+				WhyTitle: "Why This Matters",
+			},
+			wantBeforeLang: "go",
+			wantAfterFile:  `cmd\braid\main.go`,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "compare",
+					Message:   "before: highlight is not supported with inline code",
+					Hint:      "remove highlight or switch to file + lines snippet mode",
+				},
+				{
+					BlockType: "compare",
+					Message:   `after: file "cmd\\braid\\main.go" contains backslash path separator`,
+					Hint:      `use forward slashes "/" in repository-relative paths`,
+				},
+				{
+					BlockType: "compare",
+					Message:   `after: invalid line range "35-30": end line 30 is before start line 35`,
+					Hint:      `use a 1-based line or ascending range like "42" or "42-78"`,
+				},
+				{
+					BlockType: "compare",
+					Message:   "after: highlight line 0 must be >= 1",
+					Hint:      "use 1-based line numbers inside the snippet range",
+				},
+				{
+					BlockType: "compare",
+					Message:   "after: lang is not supported with file snippet mode",
+					Hint:      "remove lang (syntax highlighting is inferred from the file path)",
+				},
+				{
+					BlockType: "compare",
+					Message:   "why is required when why_title is set",
+					Hint:      "add a why takeaway explaining the contrast or remove why_title",
+				},
+			},
+		},
+		{
+			name: "rejects both code and file/lines or neither on sides",
+			block: spec.CompareBlock{
+				Before: spec.CompareSide{
+					Code: "x := 1",
+					File: "a.go",
+				},
+				After: spec.CompareSide{},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "compare",
+					Message:   "before: title is required",
+					Hint:      `add a concise title to before (e.g. "Naive" or "Actual")`,
+				},
+				{
+					BlockType: "compare",
+					Message:   "before: cannot set both inline code and file/lines",
+					Hint:      "use either code (+ optional lang) or file + lines (+ optional highlight)",
+				},
+				{
+					BlockType: "compare",
+					Message:   "after: title is required",
+					Hint:      `add a concise title to after (e.g. "Naive" or "Actual")`,
+				},
+				{
+					BlockType: "compare",
+					Message:   "after: code or file+lines is required",
+					Hint:      "provide either inline code or repository-relative file and lines",
+				},
+			},
+		},
+		{
+			name: "rejects file-slice missing lines or missing file",
+			block: spec.CompareBlock{
+				Before: spec.CompareSide{
+					Title: "Missing lines",
+					File:  "a.go",
+				},
+				After: spec.CompareSide{
+					Title: "Missing file",
+					Lines: "1-5",
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "compare",
+					Message:   "before: line range is empty",
+					Hint:      `use a 1-based line or ascending range like "42" or "42-78"`,
+				},
+				{
+					BlockType: "compare",
+					Message:   "after: file is required",
+					Hint:      "set file to a repository-relative path",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := tc.block
+			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
+				t.Errorf("CompareBlock.Validate() mismatch (-want +got):\n%s", diff)
+			}
+			if b.Before.StartLine != tc.wantBeforeStart || b.Before.EndLine != tc.wantBeforeEnd {
+				t.Errorf("Before bounds = (%d, %d), want (%d, %d)", b.Before.StartLine, b.Before.EndLine, tc.wantBeforeStart, tc.wantBeforeEnd)
+			}
+			if b.After.StartLine != tc.wantAfterStart || b.After.EndLine != tc.wantAfterEnd {
+				t.Errorf("After bounds = (%d, %d), want (%d, %d)", b.After.StartLine, b.After.EndLine, tc.wantAfterStart, tc.wantAfterEnd)
+			}
+			if b.Before.Lang != tc.wantBeforeLang {
+				t.Errorf("Before.Lang = %q, want %q", b.Before.Lang, tc.wantBeforeLang)
+			}
+			if b.After.File != tc.wantAfterFile {
+				t.Errorf("After.File = %q, want %q", b.After.File, tc.wantAfterFile)
+			}
+		})
+	}
+}
+
+func TestCompareBlockRevalidationClearsStaleBounds(t *testing.T) {
+	b := &spec.CompareBlock{
+		Before: spec.CompareSide{Title: "Naive", Code: "x := 1"},
+		After:  spec.CompareSide{Title: "Actual", File: "a.go", Lines: "10-20"},
+	}
+	if errs := b.Validate(); len(errs) != 0 {
+		t.Fatalf("first Validate() unexpected errors: %v", errs)
+	}
+	if b.After.StartLine != 10 || b.After.EndLine != 20 {
+		t.Fatalf("first Validate() bounds = (%d, %d), want (10, 20)", b.After.StartLine, b.After.EndLine)
+	}
+
+	b.After.Lines = "bad"
+	if errs := b.Validate(); len(errs) == 0 {
+		t.Fatal("second Validate() expected error, got nil")
+	}
+	if b.After.StartLine != 0 || b.After.EndLine != 0 {
+		t.Errorf("second Validate() left stale bounds (%d, %d), want (0, 0)", b.After.StartLine, b.After.EndLine)
 	}
 }

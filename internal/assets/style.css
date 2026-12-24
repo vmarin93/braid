@@ -582,7 +582,9 @@
   :where(.braid-prose, .braid-callout-body) :not(pre) > code,
   .braid-card-summary code,
   .braid-card-quirk code,
-  .braid-step-detail code {
+  .braid-step-detail code,
+  .braid-compare-desc code,
+  .braid-compare-why-body code {
     padding: 0.1rem 0.35rem;
     border-radius: 0.25rem;
     background-color: var(--color-surface-subtle);
@@ -674,7 +676,8 @@
 
   .braid-cards-title,
   .braid-steps-title,
-  .braid-chart-title {
+  .braid-chart-title,
+  .braid-compare-title {
     font-size: 0.875rem;
     font-weight: 700;
     color: var(--color-text);
@@ -1228,6 +1231,152 @@
     }
   }
 
+  /* Stacked before/after code comparison panels */
+  .braid-compare {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .braid-compare-header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .braid-compare-desc {
+    font-size: 0.925rem;
+    line-height: 1.55;
+    color: var(--color-text-muted);
+    overflow-wrap: break-word;
+  }
+
+  .braid-compare-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .braid-compare-panel {
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: clip;
+  }
+
+  .braid-compare-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background-color: var(--color-surface-subtle);
+    border-block-end: 1px solid var(--color-border);
+    font-size: 0.85rem;
+  }
+
+  .braid-compare-panel[data-variant="before"] .braid-compare-panel-head {
+    background-color: var(--tone-danger-bg);
+    border-block-end-color: var(--tone-danger-border);
+    color: var(--tone-danger-text);
+  }
+
+  .braid-compare-panel[data-variant="after"] .braid-compare-panel-head {
+    background-color: var(--tone-positive-bg);
+    border-block-end-color: var(--tone-positive-border);
+    color: var(--tone-positive-text);
+  }
+
+  .braid-compare-panel-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2rem var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .braid-compare-panel-title {
+    font-weight: 700;
+    overflow-wrap: break-word;
+  }
+
+  .braid-compare-panel-subtitle {
+    font-size: 0.8rem;
+    font-weight: 500;
+    overflow-wrap: break-word;
+  }
+
+  .braid-compare-panel-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
+
+  .braid-compare-path {
+    font-size: 0.78rem;
+    color: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  .braid-compare-lines {
+    padding: 0.1rem 0.45rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .braid-compare-code {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .braid-compare-why {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    background-color: var(--tone-positive-bg);
+    border: 1px solid var(--tone-positive-border);
+    border-inline-start: 4px solid var(--tone-positive-solid);
+    border-radius: var(--radius-md);
+  }
+
+  .braid-compare-why-badge {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.12rem 0.5rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--tone-positive-solid);
+    color: var(--tone-positive-on-solid);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .braid-compare-why-body {
+    font-size: 0.925rem;
+    line-height: 1.55;
+    color: var(--color-text);
+    overflow-wrap: break-word;
+  }
+
   /* D2 diagrams & zero-JS popover zoom lightbox */
   .braid-diagram {
     background-color: var(--color-surface);
@@ -1396,9 +1545,18 @@
     border-radius: var(--radius-md);
   }
 
-  .braid-snippet-code pre.chroma {
+  .braid-snippet-code pre.chroma,
+  .braid-compare-code pre.chroma {
     border: 0;
     border-radius: 0;
+  }
+
+  .braid-compare-code pre.chroma {
+    flex: 1 1 auto;
+  }
+
+  .braid-compare-code-inline pre.chroma {
+    padding-inline: var(--space-4);
   }
 
   pre.chroma code {
@@ -1555,6 +1713,8 @@
     .braid-card,
     .braid-callout,
     .braid-snippet,
+    .braid-compare-panel,
+    .braid-compare-why,
     .braid-chart,
     .braid-diagram,
     .braid-steps,
@@ -1564,7 +1724,8 @@
       border: 1px solid CanvasText;
     }
 
-    .braid-callout {
+    .braid-callout,
+    .braid-compare-why {
       border-inline-start-width: 4px;
     }
 
@@ -1613,6 +1774,7 @@
     .braid-card,
     .braid-callout,
     .braid-snippet,
+    .braid-compare-panel,
     .braid-chart,
     .braid-diagram,
     .braid-steps {
@@ -1621,6 +1783,8 @@
 
     .braid-card,
     .braid-callout,
+    .braid-compare-panel,
+    .braid-compare-why,
     .braid-chart,
     .braid-diagram,
     .braid-step {

@@ -378,41 +378,175 @@ func (b *SnippetBlock) Validate() []ValidationError {
 	b.StartLine = 0
 	b.EndLine = 0
 
+	start, end, errs := validateFileSlice(b.BlockType(), "", &b.File, b.Lines, b.Highlight)
+	if len(errs) == 0 {
+		b.StartLine = start
+		b.EndLine = end
+	}
+
+	return errs
+}
+
+// CompareBlock renders two stacked before/after code panels with an optional
+// bottom takeaway bar.
+type CompareBlock struct {
+	BlockMeta   `yaml:"-"`
+	Title       string      `yaml:"title"`
+	Description string      `yaml:"description"`
+	Before      CompareSide `yaml:"before"`
+	After       CompareSide `yaml:"after"`
+	WhyTitle    string      `yaml:"why_title"`
+	Why         string      `yaml:"why"`
+}
+
+// CompareSide configures either the before or after panel of a CompareBlock.
+// Exactly one code source must be set: inline Code (+ optional Lang) or a
+// repository file slice (File + Lines + optional Highlight).
+type CompareSide struct {
+	Title     string `yaml:"title"`
+	Subtitle  string `yaml:"subtitle"`
+	Lang      string `yaml:"lang"`
+	Code      string `yaml:"code"`
+	File      string `yaml:"file"`
+	Lines     string `yaml:"lines"`
+	Highlight []int  `yaml:"highlight"`
+
+	// StartLine and EndLine are populated by Validate() from Lines in file-slice
+	// mode; yaml:"-" keeps them out of strict YAML decoding.
+	StartLine int `yaml:"-"`
+	EndLine   int `yaml:"-"`
+}
+
+// IsFileBacked reports whether the side references a repository file slice.
+func (s CompareSide) IsFileBacked() bool {
+	return strings.TrimSpace(s.File) != ""
+}
+
+func (*CompareBlock) node()             {}
+func (*CompareBlock) BlockType() string { return "compare" }
+
+func (b *CompareBlock) Validate() []ValidationError {
+	if b == nil {
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
+	}
+
+	var errs []ValidationError
+	errs = append(errs, b.Before.validate(b.BlockType(), "before")...)
+	errs = append(errs, b.After.validate(b.BlockType(), "after")...)
+
+	if strings.TrimSpace(b.WhyTitle) != "" && strings.TrimSpace(b.Why) == "" {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   "why is required when why_title is set",
+			Hint:      "add a why takeaway explaining the contrast or remove why_title",
+		})
+	}
+
+	return errs
+}
+
+func (s *CompareSide) validate(blockType, sideName string) []ValidationError {
+	// Clear derived bounds up front so failed re-validation never leaves stale line numbers.
+	s.StartLine = 0
+	s.EndLine = 0
+
+	prefix := sideName + ": "
 	var errs []ValidationError
 
-	trimmedFile := strings.TrimSpace(b.File)
+	if strings.TrimSpace(s.Title) == "" {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   prefix + "title is required",
+			Hint:      fmt.Sprintf(`add a concise title to %s (e.g. "Naive" or "Actual")`, sideName),
+		})
+	}
+
+	hasCode := strings.TrimSpace(s.Code) != ""
+	hasFile := strings.TrimSpace(s.File) != ""
+	hasLines := strings.TrimSpace(s.Lines) != ""
+	hasLang := strings.TrimSpace(s.Lang) != ""
+	hasHighlight := len(s.Highlight) > 0
+
+	switch {
+	case hasCode && (hasFile || hasLines):
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   prefix + "cannot set both inline code and file/lines",
+			Hint:      "use either code (+ optional lang) or file + lines (+ optional highlight)",
+		})
+	case !hasCode && !hasFile && !hasLines:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   prefix + "code or file+lines is required",
+			Hint:      "provide either inline code or repository-relative file and lines",
+		})
+	case hasCode:
+		s.Lang = strings.TrimSpace(s.Lang)
+		if hasHighlight {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   prefix + "highlight is not supported with inline code",
+				Hint:      "remove highlight or switch to file + lines snippet mode",
+			})
+		}
+	default:
+		start, end, sliceErrs := validateFileSlice(blockType, prefix, &s.File, s.Lines, s.Highlight)
+		errs = append(errs, sliceErrs...)
+		if hasLang {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   prefix + "lang is not supported with file snippet mode",
+				Hint:      "remove lang (syntax highlighting is inferred from the file path)",
+			})
+		}
+		if len(errs) == 0 {
+			s.StartLine = start
+			s.EndLine = end
+		}
+	}
+
+	return errs
+}
+
+func validateFileSlice(blockType, fieldPrefix string, file *string, lines string, highlight []int) (int, int, []ValidationError) {
+	var errs []ValidationError
+
+	trimmedFile := strings.TrimSpace(*file)
 	switch {
 	case trimmedFile == "":
 		errs = append(errs, ValidationError{
-			BlockType: b.BlockType(),
-			Message:   "file is required",
+			BlockType: blockType,
+			Message:   fieldPrefix + "file is required",
 			Hint:      "set file to a repository-relative path",
 		})
 	case strings.Contains(trimmedFile, `\`):
 		errs = append(errs, ValidationError{
-			BlockType: b.BlockType(),
-			Message:   fmt.Sprintf("file %q contains backslash path separator", trimmedFile),
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sfile %q contains backslash path separator", fieldPrefix, trimmedFile),
 			Hint:      `use forward slashes "/" in repository-relative paths`,
 		})
 	default:
-		b.File = trimmedFile
+		*file = trimmedFile
 	}
 
-	start, end, err := ParseLineRange(b.Lines)
+	start, end, err := ParseLineRange(lines)
 	if err != nil {
 		errs = append(errs, ValidationError{
-			BlockType: b.BlockType(),
-			Message:   err.Error(),
+			BlockType: blockType,
+			Message:   fieldPrefix + err.Error(),
 			Hint:      `use a 1-based line or ascending range like "42" or "42-78"`,
 		})
 	}
 
-	seen := make(map[int]bool, len(b.Highlight))
-	for _, line := range b.Highlight {
+	seen := make(map[int]bool, len(highlight))
+	for _, line := range highlight {
 		if seen[line] {
 			errs = append(errs, ValidationError{
-				BlockType: b.BlockType(),
-				Message:   fmt.Sprintf("highlight line %d is listed more than once", line),
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%shighlight line %d is listed more than once", fieldPrefix, line),
 				Hint:      fmt.Sprintf("remove duplicate line %d from highlight", line),
 			})
 			continue
@@ -422,8 +556,8 @@ func (b *SnippetBlock) Validate() []ValidationError {
 		if err != nil {
 			if line < 1 {
 				errs = append(errs, ValidationError{
-					BlockType: b.BlockType(),
-					Message:   fmt.Sprintf("highlight line %d must be >= 1", line),
+					BlockType: blockType,
+					Message:   fmt.Sprintf("%shighlight line %d must be >= 1", fieldPrefix, line),
 					Hint:      "use 1-based line numbers inside the snippet range",
 				})
 			}
@@ -433,24 +567,19 @@ func (b *SnippetBlock) Validate() []ValidationError {
 		if line < start || line > end {
 			if start == end {
 				errs = append(errs, ValidationError{
-					BlockType: b.BlockType(),
-					Message:   fmt.Sprintf("highlight line %d does not match snippet line %d", line, start),
+					BlockType: blockType,
+					Message:   fmt.Sprintf("%shighlight line %d does not match snippet line %d", fieldPrefix, line, start),
 					Hint:      fmt.Sprintf("use line %d or remove it from highlight", start),
 				})
 			} else {
 				errs = append(errs, ValidationError{
-					BlockType: b.BlockType(),
-					Message:   fmt.Sprintf("highlight line %d is outside snippet range %d-%d", line, start, end),
+					BlockType: blockType,
+					Message:   fmt.Sprintf("%shighlight line %d is outside snippet range %d-%d", fieldPrefix, line, start, end),
 					Hint:      fmt.Sprintf("use line numbers between %d and %d", start, end),
 				})
 			}
 		}
 	}
 
-	if len(errs) == 0 {
-		b.StartLine = start
-		b.EndLine = end
-	}
-
-	return errs
+	return start, end, errs
 }

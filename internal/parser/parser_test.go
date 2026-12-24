@@ -1063,3 +1063,132 @@ func TestParseAllowsNonTypedFencesInListsAndQuotedTypedFences(t *testing.T) {
 		t.Fatalf("expected *spec.MarkdownBlock, got %T", doc.Chapters[0].Nodes[0])
 	}
 }
+
+func TestParseCompareBlock(t *testing.T) {
+	src := strings.Join([]string{
+		"## Architecture",
+		"",
+		"```compare",
+		"title: Separating main() from run()",
+		"description: Keep process exit out of subcommand handlers.",
+		"before:",
+		"  title: Anti-Pattern",
+		"  subtitle: Untestable & skips defers",
+		"  lang: go",
+		"  code: |",
+		"    func main() {",
+		"        os.Exit(2)",
+		"    }",
+		"after:",
+		"  title: Actual Implementation",
+		"  subtitle: Pure, injectable, signal-aware",
+		"  file: cmd/braid/main.go",
+		"  lines: 30-35",
+		"  highlight: [31, 32]",
+		"why_title: Why This Matters",
+		"why: Keeping `main()` thin preserves `defer` cleanup.",
+		"```",
+	}, "\n")
+
+	got, valErrs := Parse([]byte(src))
+	if len(valErrs) > 0 {
+		t.Fatalf("Parse() unexpected errors:\n%s", valErrs.Error())
+	}
+
+	want := spec.Document{
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "architecture",
+				Title:  "Architecture",
+				Nodes: []spec.Node{
+					&spec.CompareBlock{
+						BlockIndex:  1,
+						SourceLine:  3,
+						Title:       "Separating main() from run()",
+						Description: "Keep process exit out of subcommand handlers.",
+						Before: spec.CompareSide{
+							Title:    "Anti-Pattern",
+							Subtitle: "Untestable & skips defers",
+							Lang:     "go",
+							Code:     "func main() {\n    os.Exit(2)\n}\n",
+						},
+						After: spec.CompareSide{
+							Title:     "Actual Implementation",
+							Subtitle:  "Pure, injectable, signal-aware",
+							File:      "cmd/braid/main.go",
+							Lines:     "30-35",
+							Highlight: []int{31, 32},
+							StartLine: 30,
+							EndLine:   35,
+						},
+						WhyTitle: "Why This Matters",
+						Why:      "Keeping `main()` thin preserves `defer` cleanup.",
+					},
+				},
+			},
+		},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Parse(compare) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseCompareBlockErrors(t *testing.T) {
+	src := strings.Join([]string{
+		"## Errors",
+		"",
+		"```compare",
+		"titel: Unknown top-level key",
+		"before:",
+		"  title: Naive",
+		"  code: x := 1",
+		"after:",
+		"  title: Actual",
+		"  code: x := 2",
+		"```",
+		"",
+		"```compare",
+		"before:",
+		"  title: Naive",
+		"  code: x := 1",
+		"  highlight: [1]",
+		"after:",
+		"  title: Actual",
+		"  file: cmd/braid/main.go",
+		"  lines: 1-5",
+		"  lang: go",
+		"```",
+	}, "\n")
+
+	_, gotErrs := Parse([]byte(src))
+
+	wantErrs := spec.ValidationErrors{
+		{
+			BlockIndex: 1,
+			BlockType:  "compare",
+			Line:       4,
+			Message:    "field titel not found in type spec.CompareBlock",
+			Hint:       "allowed compare fields: title, description, before, after, why_title, why (side fields: title, subtitle, lang, code, file, lines, highlight)",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "compare",
+			Line:       13,
+			Message:    "before: highlight is not supported with inline code",
+			Hint:       "remove highlight or switch to file + lines snippet mode",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "compare",
+			Line:       13,
+			Message:    "after: lang is not supported with file snippet mode",
+			Hint:       "remove lang (syntax highlighting is inferred from the file path)",
+		},
+	}
+
+	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
+		t.Errorf("Parse(compare errors) mismatch (-want +got):\n%s", diff)
+	}
+}

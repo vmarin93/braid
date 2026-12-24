@@ -403,6 +403,24 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 			s.snippetCount++
 		}
 		return frag, "", nil
+	case *spec.CompareBlock:
+		frag, blockErrs, err := RenderCompare(b, s.reader)
+		if err != nil {
+			return "", "", err
+		}
+		for _, e := range blockErrs {
+			s.valErrs.Add(e)
+		}
+		if len(blockErrs) == 0 {
+			s.blockCount++
+			if b.Before.IsFileBacked() {
+				s.snippetCount++
+			}
+			if b.After.IsFileBacked() {
+				s.snippetCount++
+			}
+		}
+		return frag, "", nil
 	default:
 		return "", "", fmt.Errorf("render document: unsupported node type %T", node)
 	}
