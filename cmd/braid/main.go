@@ -1,0 +1,528 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/vmarin93/braid/internal/parser"
+	"github.com/vmarin93/braid/internal/render"
+	"github.com/vmarin93/braid/internal/resolver"
+	"github.com/vmarin93/braid/internal/spec"
+)
+
+const (
+	exitOK    = 0
+	exitErr   = 1
+	exitUsage = 2
+
+	// Cap Markdown source files well above realistic explainer documents to avoid OOM on accidental binary/log inputs.
+	maxInputFileBytes = 10 << 20 // 10 MiB
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		printRootUsage(stderr)
+		return exitUsage
+	}
+
+	switch args[0] {
+	case "build":
+		return runCompile(ctx, true, args[1:], stdout, stderr)
+	case "validate":
+		return runCompile(ctx, false, args[1:], stdout, stderr)
+	case "-h", "--help", "help":
+		return runHelp(args[1:], stdout, stderr)
+	default:
+		_, _ = fmt.Fprintf(stderr, "braid: unknown command %q\n\n", args[0])
+		printRootUsage(stderr)
+		return exitUsage
+	}
+}
+
+func runHelp(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		printRootUsage(stdout)
+		return exitOK
+	}
+	switch args[0] {
+	case "build":
+		printBuildUsage(stdout)
+		return exitOK
+	case "validate":
+		printValidateUsage(stdout)
+		return exitOK
+	default:
+		_, _ = fmt.Fprintf(stderr, "braid: unknown help topic %q\n\n", args[0])
+		printRootUsage(stderr)
+		return exitUsage
+	}
+}
+
+func runCompile(ctx context.Context, writeOutput bool, args []string, stdout, stderr io.Writer) int {
+	cmdName := "validate"
+	printUsage := printValidateUsage
+	if writeOutput {
+		cmdName = "build"
+		printUsage = printBuildUsage
+	}
+
+	fs := flag.NewFlagSet(cmdName, flag.ContinueOnError)
+	var rootFlag, outFlag string
+	fs.StringVar(&rootFlag, "root", "", "repository root directory for snippet resolution")
+	if writeOutput {
+		fs.StringVar(&outFlag, "o", "", "output HTML file path (default: sibling .html)")
+	}
+
+	if err := parseFlags(fs, args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			printUsage(stdout)
+			return exitOK
+		}
+		_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, err)
+		printUsage(stderr)
+		return exitUsage
+	}
+
+	if fs.NArg() != 1 {
+		_, _ = fmt.Fprintf(stderr, "braid %s: expected exactly 1 input argument (<input.md|slug>), got %d\n", cmdName, fs.NArg())
+		printUsage(stderr)
+		return exitUsage
+	}
+
+	var outFlagSet, rootFlagSet bool
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "o":
+			outFlagSet = true
+		case "root":
+			rootFlagSet = true
+		}
+	})
+	if outFlagSet && strings.TrimSpace(outFlag) == "" {
+		_, _ = fmt.Fprintf(stderr, "braid %s: -o output path cannot be empty\n", cmdName)
+		return exitUsage
+	}
+	if rootFlagSet && strings.TrimSpace(rootFlag) == "" {
+		_, _ = fmt.Fprintf(stderr, "braid %s: --root directory cannot be empty\n", cmdName)
+		return exitUsage
+	}
+
+	var reader render.SnippetReader
+	if rootFlag != "" {
+		explicitReader, err := resolver.NewFileResolver(rootFlag)
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "braid %s: invalid --root %q: %v\n", cmdName, rootFlag, err)
+			return exitErr
+		}
+		reader = explicitReader
+	}
+
+	inputPath, err := resolveInputPath(fs.Arg(0), rootFlag)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, err)
+		return exitErr
+	}
+
+	src, inInfo, err := readInputFile(inputPath)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, err)
+		return exitErr
+	}
+
+	var outputPath string
+	if writeOutput {
+		outputPath = outFlag
+		if !outFlagSet {
+			outputPath = defaultOutputPath(inputPath)
+		}
+		if outErr := validateOutputPath(inputPath, inInfo, outputPath); outErr != nil {
+			_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, outErr)
+			return exitErr
+		}
+	}
+
+	if reader == nil {
+		detected, detectErr := detectSnippetReader(inputPath)
+		if detectErr != nil {
+			_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, detectErr)
+			return exitErr
+		}
+		reader = detected
+	}
+
+	res, valErrs, err := compile(ctx, src, reader)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, err)
+		return exitErr
+	}
+	if len(valErrs) > 0 {
+		_, _ = fmt.Fprintf(stderr, "%s: %s\n", inputPath, valErrs.Error())
+		return exitErr
+	}
+
+	if writeOutput {
+		if writeErr := writeFileAtomic(outputPath, res.HTML); writeErr != nil {
+			_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, writeErr)
+			return exitErr
+		}
+		_, _ = fmt.Fprintf(stdout, "built %s (%d bytes, %s)\n", outputPath, len(res.HTML), formatCounts(res))
+		return exitOK
+	}
+
+	_, _ = fmt.Fprintf(stdout, "valid: %s (%s)\n", inputPath, formatCounts(res))
+	return exitOK
+}
+
+// compile runs parsing and rendering in a single pass so frontmatter/YAML schema errors,
+// D2 syntax errors, and snippet file-slice errors are always reported together.
+func compile(ctx context.Context, src []byte, reader render.SnippetReader) (render.Result, spec.ValidationErrors, error) {
+	doc, parseErrs := parser.Parse(src)
+	res, renderErrs, err := render.Render(ctx, doc, reader)
+	if err != nil {
+		return render.Result{}, nil, err
+	}
+
+	var allErrs spec.ValidationErrors
+	allErrs = append(allErrs, parseErrs...)
+	allErrs = append(allErrs, renderErrs...)
+	allErrs.Sort()
+	if len(allErrs) > 0 {
+		return render.Result{}, allErrs, nil
+	}
+
+	return res, nil, nil
+}
+
+func readInputFile(path string) ([]byte, os.FileInfo, error) {
+	// Pre-stat before open so FIFOs and device nodes are rejected without blocking or side effects,
+	// while still following symlinks to regular Markdown files.
+	preInfo, err := os.Stat(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("stat input %q: %w", path, err)
+	}
+	if validErr := validateRegularInputInfo(preInfo, path); validErr != nil {
+		return nil, nil, validErr
+	}
+
+	//nolint:gosec // G304: CLI explicitly reads the user-supplied Markdown input path.
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open input %q: %w", path, err)
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, fmt.Errorf("stat input %q: %w", path, err)
+	}
+	if validErr := validateRegularInputInfo(info, path); validErr != nil {
+		return nil, nil, validErr
+	}
+
+	data, err := io.ReadAll(io.LimitReader(f, maxInputFileBytes+1))
+	if err != nil {
+		return nil, nil, fmt.Errorf("read input %q: %w", path, err)
+	}
+	if int64(len(data)) > maxInputFileBytes {
+		return nil, nil, fmt.Errorf("input %q exceeds maximum size (%d bytes)", path, maxInputFileBytes)
+	}
+	return data, info, nil
+}
+
+func validateRegularInputInfo(info os.FileInfo, path string) error {
+	if info.IsDir() {
+		return fmt.Errorf("input %q is a directory, expected a Markdown file", path)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("input %q is not a regular file (mode %s)", path, info.Mode())
+	}
+	if info.Size() > maxInputFileBytes {
+		return fmt.Errorf("input %q exceeds maximum size (%d bytes)", path, maxInputFileBytes)
+	}
+	return nil
+}
+
+type boolFlag interface {
+	IsBoolFlag() bool
+}
+
+// parseFlags suppresses direct FlagSet output, lifts flags past positional arguments so
+// both `braid build -o out.html doc.md` and `braid build doc.md -o out.html` work,
+// and delegates actual parsing to fs.Parse.
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	fs.SetOutput(io.Discard)
+	normalized, err := reorderFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	return fs.Parse(normalized)
+}
+
+func reorderFlags(fs *flag.FlagSet, args []string) ([]string, error) {
+	flags := make([]string, 0, len(args))
+	positionals := make([]string, 0, len(args))
+	sawTerminator := false
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			sawTerminator = true
+			positionals = append(positionals, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(arg, "-") && arg != "-" {
+			flags = append(flags, arg)
+			name := strings.TrimPrefix(arg, "-")
+			name = strings.TrimPrefix(name, "-")
+			flagName, _, hasEq := strings.Cut(name, "=")
+			if !hasEq && isValueFlag(fs, flagName) {
+				if i+1 >= len(args) {
+					return nil, fmt.Errorf("flag needs an argument: %s", arg)
+				}
+				i++
+				flags = append(flags, args[i])
+			}
+			continue
+		}
+		positionals = append(positionals, arg)
+	}
+
+	out := make([]string, 0, len(flags)+len(positionals)+1)
+	out = append(out, flags...)
+	if sawTerminator {
+		out = append(out, "--")
+	}
+	out = append(out, positionals...)
+	return out, nil
+}
+
+func isValueFlag(fs *flag.FlagSet, name string) bool {
+	f := fs.Lookup(name)
+	if f == nil {
+		return false
+	}
+	if bf, ok := f.Value.(boolFlag); ok && bf.IsBoolFlag() {
+		return false
+	}
+	return true
+}
+
+func resolveInputPath(arg, rootFlag string) (string, error) {
+	if strings.ContainsRune(arg, '\x00') {
+		return "", fmt.Errorf("input path %q contains NUL byte", arg)
+	}
+	if strings.TrimSpace(arg) == "" {
+		return "", errors.New("input path is empty")
+	}
+
+	if isPathLike(arg) {
+		return arg, nil
+	}
+
+	if strings.Contains(arg, "..") || strings.ContainsAny(arg, " \t\r\n") {
+		return "", fmt.Errorf("invalid slug %q: pass a simple slug (e.g. invoice-gen) or an explicit .md path", arg)
+	}
+
+	baseDir, err := resolveSlugBaseDir(rootFlag)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(baseDir, ".braid", arg+".md"), nil
+}
+
+func isPathLike(arg string) bool {
+	if strings.ContainsAny(arg, `/\`) || filepath.VolumeName(arg) != "" {
+		return true
+	}
+	if strings.HasPrefix(arg, ".") {
+		return true
+	}
+	return strings.EqualFold(filepath.Ext(arg), ".md")
+}
+
+func resolveSlugBaseDir(rootFlag string) (string, error) {
+	if rootFlag != "" {
+		return rootFlag, nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("resolve working directory: %w", err)
+	}
+	repoRoot, err := resolver.FindRoot(cwd)
+	if err == nil {
+		return repoRoot, nil
+	}
+	if errors.Is(err, resolver.ErrRootNotFound) {
+		return cwd, nil
+	}
+	return "", fmt.Errorf("find repository root: %w", err)
+}
+
+func detectSnippetReader(inputPath string) (render.SnippetReader, error) {
+	repoRoot, err := resolver.FindRoot(filepath.Dir(inputPath))
+	if err != nil {
+		if errors.Is(err, resolver.ErrRootNotFound) {
+			// Allow snippet-free documents to build outside git repos; snippet blocks
+			// report an actionable validation error pointing to --root when reader is nil.
+			return nil, nil
+		}
+		return nil, fmt.Errorf("find repository root: %w", err)
+	}
+
+	r, err := resolver.NewFileResolver(repoRoot)
+	if err != nil {
+		return nil, fmt.Errorf("initialize resolver at %q: %w", repoRoot, err)
+	}
+	return r, nil
+}
+
+func defaultOutputPath(inputPath string) string {
+	ext := filepath.Ext(inputPath)
+	if strings.EqualFold(ext, ".md") {
+		return inputPath[:len(inputPath)-len(ext)] + ".html"
+	}
+	return inputPath + ".html"
+}
+
+func validateOutputPath(inputPath string, inInfo os.FileInfo, outputPath string) error {
+	if strings.ContainsRune(outputPath, '\x00') {
+		return fmt.Errorf("output path %q contains NUL byte", outputPath)
+	}
+	if isDirectoryTarget(outputPath) {
+		return fmt.Errorf("output path %q is a directory, expected a file path", outputPath)
+	}
+
+	outInfo, outStatErr := os.Stat(outputPath)
+	if outStatErr != nil {
+		if errors.Is(outStatErr, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("stat output path %q: %w", outputPath, outStatErr)
+	}
+
+	if outInfo.IsDir() {
+		return fmt.Errorf("output path %q is a directory, expected a file path", outputPath)
+	}
+	if os.SameFile(inInfo, outInfo) {
+		return fmt.Errorf("output path %q would overwrite input file %q", outputPath, inputPath)
+	}
+	if !outInfo.Mode().IsRegular() {
+		return fmt.Errorf("output path %q is not a regular file (mode %s)", outputPath, outInfo.Mode())
+	}
+	return nil
+}
+
+func isDirectoryTarget(path string) bool {
+	if path == "." || path == ".." {
+		return true
+	}
+	for _, suffix := range []string{"/", `\`, "/.", "/..", `\.`, `\..`} {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	//nolint:gosec // G301: output directories mirror 0644 HTML artifacts (masked by process umask).
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create output directory %q: %w", dir, err)
+	}
+
+	tmp, err := os.CreateTemp(dir, ".braid-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp output file in %q: %w", dir, err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write output %q: %w", path, err)
+	}
+	// Make compiled HTML readable by local browsers and static servers (0644 instead of CreateTemp's 0600).
+	//nolint:gosec // G302: compiled HTML walkthroughs are intentionally world-readable output artifacts.
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("set permissions on output %q: %w", path, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close output %q: %w", path, err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("rename output %q: %w", path, err)
+	}
+
+	cleanup = false
+	return nil
+}
+
+func formatCounts(res render.Result) string {
+	return fmt.Sprintf(
+		"%s, %s, %s, %s",
+		plural(res.ChapterCount, "chapter", "chapters"),
+		plural(res.BlockCount, "block", "blocks"),
+		plural(res.DiagramCount, "diagram", "diagrams"),
+		plural(res.SnippetCount, "snippet", "snippets"),
+	)
+}
+
+func plural(n int, singular, pluralForm string) string {
+	if n == 1 {
+		return "1 " + singular
+	}
+	return fmt.Sprintf("%d %s", n, pluralForm)
+}
+
+func printRootUsage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  braid <command> [flags] [arguments]
+
+Commands:
+  build      Compile a Braid Markdown document into a standalone zero-JS HTML file
+  validate   Validate frontmatter, blocks, D2 diagrams, and snippet line bounds
+
+Run 'braid <command> --help' for command-specific flags.
+`)
+}
+
+func printBuildUsage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  braid build <input.md|slug> [--root dir] [-o out.html]
+
+Flags:
+  --root dir   Repository root directory for snippet resolution (auto-detected from git if omitted)
+  -o path      Output HTML file path (default: sibling .html next to input)
+`)
+}
+
+func printValidateUsage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  braid validate <input.md|slug> [--root dir]
+
+Flags:
+  --root dir   Repository root directory for snippet resolution (auto-detected from git if omitted)
+`)
+}
