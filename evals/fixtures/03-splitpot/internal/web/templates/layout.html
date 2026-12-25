@@ -1,0 +1,25 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.PageTitle}} — SplitPot</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">SplitPot</a>
+    <nav class="nav">
+      {{if .Trip.ID}}
+      <a href="/trips/{{.Trip.ID}}">Ledger</a>
+      <a href="/trips/{{.Trip.ID}}/settlement">Settlement</a>
+      {{end}}
+    </nav>
+  </header>
+  <main class="container">
+    {{if .Flash}}<p class="flash flash-ok" role="status">{{.Flash}}</p>{{end}}
+    {{if .ErrorMsg}}<p class="flash flash-err" role="alert">{{.ErrorMsg}}</p>{{end}}
+    {{block "content" .}}{{end}}
+  </main>
+</body>
+</html>{{end}}

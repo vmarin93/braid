@@ -1,0 +1,82 @@
+{{define "content"}}
+<section class="hero">
+  <div>
+    <h1>{{.Trip.Name}}</h1>
+    <p class="muted">Base currency: <strong>{{.Trip.BaseCurrency}}</strong> · Revision v{{.Trip.Version}} · Total spent: <strong>{{formatMoney .Plan.TotalSpent .Trip.BaseCurrency}}</strong></p>
+  </div>
+  <span class="badge {{if .Trip.IsLocked}}badge-locked{{else}}badge-open{{end}}">
+    {{if .Trip.IsLocked}}Locked for settlement{{else}}Open{{end}}
+  </span>
+</section>
+
+<section class="panel">
+  <h2>Member Balances</h2>
+  <ul class="balance-grid">
+    {{range .Plan.Balances}}
+    <li class="balance-card">
+      <strong>{{.MemberName}}</strong>
+      <span class="muted">Paid {{formatMoney .PaidMinor $.Trip.BaseCurrency}} · Share {{formatMoney .OwedMinor $.Trip.BaseCurrency}}</span>
+      <span class="net {{if gt .NetMinor 0}}pos{{else if lt .NetMinor 0}}neg{{end}}">
+        {{if gt .NetMinor 0}}Owed {{formatMoney .NetMinor $.Trip.BaseCurrency}}{{else if lt .NetMinor 0}}Owes {{formatMoney (neg .NetMinor) $.Trip.BaseCurrency}}{{else}}Settled{{end}}
+      </span>
+    </li>
+    {{end}}
+  </ul>
+</section>
+
+{{if not .Trip.IsLocked}}
+<section class="panel">
+  <h2>Add Shared Expense</h2>
+  <form method="post" action="/trips/{{.Trip.ID}}/expenses" class="expense-form">
+    <input type="hidden" name="expected_version" value="{{.Trip.Version}}">
+    <input type="hidden" name="idempotency_key" value="{{.FormToken}}">
+    <label>Description <input name="description" required placeholder="Tapas dinner"></label>
+    <div class="row">
+      <label>Amount <input name="amount" required placeholder="48.50"></label>
+      <label>Currency
+        <select name="currency">
+          <option value="EUR" {{if eq .Trip.BaseCurrency "EUR"}}selected{{end}}>EUR</option>
+          <option value="USD" {{if eq .Trip.BaseCurrency "USD"}}selected{{end}}>USD</option>
+          <option value="GBP" {{if eq .Trip.BaseCurrency "GBP"}}selected{{end}}>GBP</option>
+          <option value="JPY" {{if eq .Trip.BaseCurrency "JPY"}}selected{{end}}>JPY</option>
+        </select>
+      </label>
+      <label>Paid by
+        <select name="paid_by">
+          {{range .Trip.Members}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+      </label>
+    </div>
+    <fieldset>
+      <legend>Split equally among</legend>
+      {{range .Trip.Members}}
+      <label class="check"><input type="checkbox" name="participants" value="{{.ID}}" checked> {{.Name}}</label>
+      {{end}}
+    </fieldset>
+    <button type="submit">Add Expense</button>
+  </form>
+</section>
+{{end}}
+
+<section class="panel">
+  <h2>Expense Ledger ({{len .Trip.Expenses}})</h2>
+  {{if .Trip.Expenses}}
+  <table>
+    <thead><tr><th>Description</th><th>Paid By</th><th>Original</th><th>In {{.Trip.BaseCurrency}}</th><th>Split</th></tr></thead>
+    <tbody>
+      {{range .Trip.Expenses}}
+      <tr>
+        <td>{{.Description}}</td>
+        <td>{{$.Trip.MemberName .PaidBy}}</td>
+        <td>{{formatMoney .OriginalMinor .OriginalCur}}</td>
+        <td><strong>{{formatMoney .BaseAmountMinor $.Trip.BaseCurrency}}</strong></td>
+        <td>{{.Mode}} ({{len .Allocations}})</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No expenses logged yet.</p>
+  {{end}}
+</section>
+{{end}}

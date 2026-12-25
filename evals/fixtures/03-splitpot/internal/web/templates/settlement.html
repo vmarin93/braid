@@ -1,0 +1,58 @@
+{{define "content"}}
+<section class="hero">
+  <div>
+    <h1>{{.Trip.Name}} — Settlement Plan</h1>
+    <p class="muted">Minimum transfers required to zero out every member in {{.Trip.BaseCurrency}}.</p>
+  </div>
+  <form method="post" action="/trips/{{.Trip.ID}}/lock">
+    <input type="hidden" name="expected_version" value="{{.Trip.Version}}">
+    <input type="hidden" name="locked" value="{{if .Trip.IsLocked}}false{{else}}true{{end}}">
+    <button type="submit">{{if .Trip.IsLocked}}Reopen Trip{{else}}Lock Trip{{end}}</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Recommended Transfers</h2>
+  {{if .Plan.FullySettled}}
+  <p class="flash flash-ok">Everyone is settled up — zero transfers remaining.</p>
+  {{else}}
+  <ul class="transfer-list">
+    {{range .Plan.Transfers}}
+    <li>
+      <span><strong>{{.FromName}}</strong> pays <strong>{{.ToName}}</strong></span>
+      <span class="amount">{{formatMoney .AmountMinor $.Trip.BaseCurrency}}</span>
+      <form method="post" action="/trips/{{$.Trip.ID}}/repayments">
+        <input type="hidden" name="expected_version" value="{{$.Trip.Version}}">
+        <input type="hidden" name="from" value="{{.FromID}}">
+        <input type="hidden" name="to" value="{{.ToID}}">
+        <input type="hidden" name="amount_minor" value="{{.AmountMinor}}">
+        <input type="hidden" name="note" value="Marked paid from settlement plan">
+        <button type="submit">Record Paid</button>
+      </form>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+</section>
+
+<section class="panel">
+  <h2>Recorded Repayments ({{len .Trip.Repayments}})</h2>
+  {{if .Trip.Repayments}}
+  <table>
+    <thead><tr><th>From</th><th>To</th><th>Amount</th><th>Note</th></tr></thead>
+    <tbody>
+      {{range .Trip.Repayments}}
+      <tr>
+        <td>{{$.Trip.MemberName .FromMember}}</td>
+        <td>{{$.Trip.MemberName .ToMember}}</td>
+        <td><strong>{{formatMoney .AmountMinor $.Trip.BaseCurrency}}</strong></td>
+        <td>{{.Note}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No repayments recorded yet.</p>
+  {{end}}
+</section>
+{{end}}

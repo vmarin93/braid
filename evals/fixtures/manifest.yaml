@@ -1,0 +1,21 @@
+fixtures:
+  - id: 01-small-module
+    name: ratelimit
+    tier: small
+    dir: 01-small-module
+    scope: this rate-limiter module
+    description: Adaptive token-bucket rate limiter with burst reservations, live rate changes, and monotonic clock skew handling.
+
+  - id: 02-medium-service
+    name: webhookd
+    tier: medium
+    dir: 02-medium-service
+    scope: this webhook delivery service
+    description: Async webhook dispatcher with HMAC-SHA256 replay-protected signing, secret rotation, idempotency, bounded worker pool, exponential backoff with jitter, and dead-letter queueing.
+
+  - id: 03-splitpot
+    name: splitpot
+    tier: product
+    dir: 03-splitpot
+    scope: this group expense and trip settlement application (SplitPot)
+    description: Full-stack group expense and trip settlement web app with server-rendered HTML UI, JSON API, multi-currency FX snapshots, largest-remainder penny allocation, optimistic locking, and minimum-transfer debt simplification.
