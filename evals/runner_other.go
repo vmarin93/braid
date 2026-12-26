@@ -2,6 +2,13 @@
 
 package main
 
-import "os/exec"
+import (
+	"os"
+	"os/exec"
+)
 
 func configureProcessGroup(_ *exec.Cmd) {}
+
+func shutdownSignals() []os.Signal {
+	return []os.Signal{os.Interrupt}
+}
