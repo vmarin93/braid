@@ -87,6 +87,18 @@ agy -p "Read go.mod and reply with only the module path" --output-format stream-
 {"event":"result","result":{"conversation_id":"f564919b-d861-4c90-a8fb-d734f9eceeea","status":"SUCCESS","response":"github.com/vmarin93/braid\n","duration_seconds":4.75354008,"num_turns":1,"usage":{"input_tokens":14772,"output_tokens":157,"thinking_tokens":113,"cache_read_tokens":10228,"total_tokens":14929}}}
 ```
 
+### Probe C: Failed `run_command` Exit Status
+```bash
+agy -p "Run the command 'false' using run_command, then reply with only 'done'." --output-format stream-json --mode auto --dangerously-skip-permissions --disable-slash-commands --print-timeout 60s
+```
+
+```json
+{"event":"step_update","step_update":{"conversation_id":"76e5b071-5a51-44d4-a2a8-e03e221d49d7","step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"CommandLine":"false"}}}}
+{"event":"step_update","step_update":{"conversation_id":"76e5b071-5a51-44d4-a2a8-e03e221d49d7","step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","duration_seconds":0.044228194,"tool_info":{"name":"run_command","parameters":{"CommandLine":"false"},"output":"Command exited with code 1.\n\nNo output from the command."}}}
+```
+
+*Note:* Non-zero shell exits are reported inside `tool_info.output` via the leading `"Command exited with code <N>."` line rather than a separate JSON field.
+
 ---
 
 ## 4. Verified Token Accounting & Parser Rules (for Unit 6)
