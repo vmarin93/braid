@@ -9,30 +9,30 @@ description: >-
 
 # Braid Visual Explainers
 
-Turn dense code into a visually compelling, scannable artifact that helps humans build a mental model far faster than walls of prose. Lean into Braid's visual blocks (`d2`, `compare`, `steps`, `cards`, `snippet`) wherever they clarify flow, contracts, or trade-offs.
+Turn dense code into a scannable visual walkthrough using Braid blocks (`d2`, `compare`, `steps`, `cards`, `snippet`) wherever they clarify flow, contracts, or trade-offs.
 
 ## Workflow
-1. Read source files **once with line numbers**: if your reader omits line numbers, use `nl -ba <file>` (or `grep -n` + `nl -ba <file> | sed -n 'A,Bp'`, 1-2 files per command) **instead of** reading unnumbered files and re-scanning later.
+1. Read source **once with line numbers** (`nl -ba <file>`, or `grep -n` + `sed -n 'A,Bp'`, 1-2 files per call) instead of reading unnumbered files and re-scanning.
 2. Write `.braid/<slug>.md` (lowercase hyphenated slug).
-3. Run `braid build <slug>` (or `braid build <path.md> [--root <dir>] [-o <out.html>]`) — validates everything before writing; skip `braid validate`.
+3. Run `braid build <slug>` (compiles `.braid/<slug>.md` → `.braid/<slug>.html`, validates all blocks/diagrams/snippets, and guarantees zero-JS output — skip `--help`, `--version`, `braid validate`, and `<script` greps).
 4. Fix all reported validation errors in one edit and rebuild.
 
 ## Rules & Block Discipline
-- **Zero-echo code:** Reference repo code via `snippet` or file-backed `compare` sides (`file` + `lines`, forward slashes). Never paste repo source into Markdown fences; keep regular fences for CLI commands or pseudocode.
-- **Purposeful visuals, no filler:** Never force every block type — `metrics`, `chart`, `cards`, `callout`, and `compare` are all optional.
-- **Frontmatter `metrics` (optional):** Ban vanity KPIs (LOC/file/node counts, slogans like `"0 bytes JS"` or `"1 pass"`). Omit for single-module explainers unless real operational constraints apply.
+- **Zero-echo code:** Reference repo code via `snippet` or file-backed `compare` sides (`file` + `lines`, forward slashes). Never paste repo source into Markdown fences; keep regular fences for CLI/pseudocode.
+- **Purposeful visuals:** All visual blocks (`metrics`, `chart`, `cards`, `callout`, `compare`) are optional — never add filler.
+- **Frontmatter `metrics`:** Real operational constraints only; ban vanity KPIs (LOC/file/node counts, `"0 bytes JS"`). Omit for single-module explainers unless constraints apply.
 - **Block guardrails:**
-  - `chart`: Quantitative runtime/domain data only (latency, cost, tokens). Never LOC-per-file or file counts.
-  - `cards`: Distinct conceptual contracts only — never one-card-per-file inventories or forced `quirk:` notes.
-  - `callout`: Never `danger`/`warning` in a Code Explainer (reads like a bug to fix). Use `compare`'s `why:` bar instead.
-- **Strict syntax:** Top-level typed fences only (never in lists). Typed YAML rejects unknown keys, invalid enums, and `&`/`*` aliases; use `>` block scalars for prose fields so `: ` never breaks YAML. No raw HTML or `<script>`.
+  - `chart`: Quantitative runtime/domain data only (latency, cost, tokens), never LOC/file counts.
+  - `cards`: Distinct conceptual contracts only, never file inventories or forced `quirk:` notes.
+  - `callout`: Avoid `danger`/`warning` in Code Explainers; explain trade-offs in `compare`'s `why:` bar.
+- **Syntax, titles & numbering:** Top-level typed fences only (never inside lists). Typed YAML rejects unknown keys, invalid enums, and `&`/`*` aliases; use `>` scalars for prose so `: ` never breaks YAML. Frontmatter `title`/`subtitle` and block `title` fields are plain text (no backticks); inline Markdown works in prose bodies (`why:`, `detail:`, `summary:`, `body:`). Braid auto-numbers every `##` heading (`01`, `02`, ...) — never prefix `##` headings with `1.` or `Chapter 1:`. No raw HTML or `<script>`.
 
 ## Weave: Code Explainer
-1. **Intro (2-3 sentences):** State how this module serves the app's business goal; for single-module explainers, stop talking about the rest of the app and stay on technical mechanics.
-2. **Callers & Contract:** Who invokes it, exact input entering, exact output leaving, and who consumes it.
-3. **Triaged Concepts (1-3 max, only if load-bearing):** Use `compare` for **Naive vs. Actual** *or* **Anti-Pattern vs. Idiomatic** — pick **one** framing (never mash `"Naive / Anti-Pattern"`), with `why:`.
-4. **Data-Transformation Journey (`##` Chapters):** Trace callers and data flow across progressive chapters, breaking up prose with `snippet` (`highlight` key lines; `collapsed: true` for helpers), `steps`, `cards`, and `d2` (`<= 8-10` nodes, `direction: right`, built-in shapes) where diagrams clarify handoffs or branching (never box-per-file inventories).
-5. **Non-Obvious Edge Cases & Guards:** Close with a Markdown table (`Edge Case | Where Handled | Why It Matters`).
+1. **Intro (2-3 sentences):** How the module serves its goal; for single-module explainers, stay on technical mechanics.
+2. **Callers & Contract:** Who invokes it, exact inputs/outputs, and downstream consumers.
+3. **Triaged Concepts (1-3 max, if load-bearing):** `compare` for **Naive vs. Actual** *or* **Anti-Pattern vs. Idiomatic** — pick one framing, with `why:`.
+4. **Data-Transformation Journey (`##` Chapters):** Trace data flow across unnumbered `##` chapters using `snippet` (`highlight` key lines; `collapsed: true` for helpers), `steps`, `cards`, and `d2` (`<= 8-10` nodes, built-in shapes, short `\n`-wrapped labels; `direction: down` for 5+ step or branching flows, `direction: right` only for compact 3-4 column architectures — never file inventories).
+5. **Edge Cases & Guards:** Close with a Markdown table (`Edge Case | Where Handled | Why It Matters`).
 
 ## Block Reference
 
