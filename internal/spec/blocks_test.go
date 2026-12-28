@@ -24,6 +24,7 @@ func TestNodeBlockTypes(t *testing.T) {
 		{node: &spec.CalloutBlock{}, want: "callout"},
 		{node: &spec.SnippetBlock{BlockIndex: 4, SourceLine: 68}, want: "snippet"},
 		{node: &spec.CompareBlock{BlockIndex: 5, SourceLine: 80}, want: "compare"},
+		{node: &spec.AccordionBlock{BlockIndex: 6, SourceLine: 92}, want: "accordion"},
 	}
 
 	for _, tc := range tests {
@@ -50,6 +51,7 @@ func TestNilReceivers(t *testing.T) {
 		{name: "CalloutBlock", validate: (*spec.CalloutBlock)(nil).Validate, blockType: "callout"},
 		{name: "SnippetBlock", validate: (*spec.SnippetBlock)(nil).Validate, blockType: "snippet"},
 		{name: "CompareBlock", validate: (*spec.CompareBlock)(nil).Validate, blockType: "compare"},
+		{name: "AccordionBlock", validate: (*spec.AccordionBlock)(nil).Validate, blockType: "accordion"},
 	}
 
 	for _, tc := range tests {
@@ -965,5 +967,81 @@ func TestCompareBlockRevalidationClearsStaleBounds(t *testing.T) {
 	}
 	if b.After.StartLine != 0 || b.After.EndLine != 0 {
 		t.Errorf("second Validate() left stale bounds (%d, %d), want (0, 0)", b.After.StartLine, b.After.EndLine)
+	}
+}
+
+func TestAccordionBlockValidate(t *testing.T) {
+	tests := []struct {
+		name     string
+		block    spec.AccordionBlock
+		wantErrs []spec.ValidationError
+	}{
+		{
+			name: "valid accordion with default closed and explicit open items",
+			block: spec.AccordionBlock{
+				Title: "Deep Dives & Trade-offs",
+				Items: []spec.AccordionItem{
+					{
+						Title: "Why FormatMoney uses uint64 arithmetic",
+						Body:  "Negating `math.MinInt64` overflows signed `int64`.",
+					},
+					{
+						Title: "What the test suite covers",
+						Body:  "- Unit tests\n- Race detector",
+						Open:  true,
+					},
+				},
+			},
+		},
+		{
+			name:  "empty items",
+			block: spec.AccordionBlock{Title: "Empty"},
+			wantErrs: []spec.ValidationError{{
+				BlockType: "accordion",
+				Message:   "items is required",
+				Hint:      "add at least one item with title and body",
+			}},
+		},
+		{
+			name: "collects all missing titles and bodies in one pass",
+			block: spec.AccordionBlock{
+				Items: []spec.AccordionItem{
+					{Title: "   ", Body: "Has body"},
+					{Title: "Has title", Body: "\n\t"},
+					{Title: "", Body: ""},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "accordion",
+					Message:   "item #1: title is required",
+					Hint:      "add a scannable title or question to item #1",
+				},
+				{
+					BlockType: "accordion",
+					Message:   "item #2: body is required",
+					Hint:      "add a Markdown body to item #2",
+				},
+				{
+					BlockType: "accordion",
+					Message:   "item #3: title is required",
+					Hint:      "add a scannable title or question to item #3",
+				},
+				{
+					BlockType: "accordion",
+					Message:   "item #3: body is required",
+					Hint:      "add a Markdown body to item #3",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := tc.block
+			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
+				t.Errorf("AccordionBlock.Validate() mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

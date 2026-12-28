@@ -12,7 +12,7 @@
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 
-  :where(.braid-prose, .braid-callout-body) pre.chroma {
+  .braid-prose pre.chroma {
     padding-inline: var(--space-4);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);

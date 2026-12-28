@@ -1,0 +1,138 @@
+@layer components {
+  /* Native <details> deep-dive accordion */
+  .braid-accordion {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .braid-accordion-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-text);
+    letter-spacing: -0.005em;
+  }
+
+  .braid-accordion-item {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: clip;
+    transition: border-color 0.15s ease;
+  }
+
+  .braid-accordion-item[open] {
+    border-color: color-mix(in oklab, var(--color-border) 50%, var(--color-accent-border));
+  }
+
+  .braid-accordion-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.975rem;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--color-text);
+    transition: background-color 0.15s ease;
+  }
+
+  .braid-accordion-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* Inset focus ring so overflow: clip on .braid-accordion-item never clips keyboard focus */
+  .braid-accordion-summary:focus-visible {
+    outline-offset: -2px;
+    border-radius: calc(var(--radius-md) - 1px);
+  }
+
+  .braid-accordion-item[open] > .braid-accordion-summary:focus-visible {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  :where(.braid-accordion-item[open]) > .braid-accordion-summary {
+    background-color: color-mix(in oklab, var(--color-accent-soft) 38%, var(--color-surface));
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .braid-accordion-summary:hover {
+    background-color: color-mix(in oklab, var(--color-accent-soft) 50%, var(--color-surface));
+  }
+
+  /* Pure-CSS rotated chevron directly before the label; physical borders keep rotations symmetric in LTR and RTL */
+  .braid-accordion-summary::before {
+    content: "";
+    flex-shrink: 0;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    margin-inline-start: 0.1rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    color: var(--color-accent);
+    rotate: -45deg;
+  }
+
+  .braid-accordion-summary:dir(rtl)::before {
+    rotate: 135deg;
+  }
+
+  .braid-accordion-item[open] > .braid-accordion-summary::before {
+    rotate: 45deg;
+  }
+
+  .braid-accordion-item-title {
+    min-inline-size: 0;
+    overflow-wrap: break-word;
+  }
+
+  .braid-accordion-body {
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5) var(--space-5);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+  }
+
+  .braid-accordion-item::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  .braid-accordion-item:not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .braid-accordion-summary::before {
+      transition: rotate 0.2s ease;
+    }
+
+    .braid-accordion-item::details-content {
+      transition-property: block-size, content-visibility;
+      transition-duration: 0.25s;
+      transition-timing-function: ease-in-out;
+      transition-behavior: allow-discrete;
+    }
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-accordion-item {
+      border: 1px solid CanvasText;
+    }
+  }
+
+  @media print {
+    .braid-accordion-item {
+      box-shadow: none;
+      break-inside: avoid;
+    }
+  }
+}

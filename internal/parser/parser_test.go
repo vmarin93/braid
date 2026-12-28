@@ -1192,3 +1192,116 @@ func TestParseCompareBlockErrors(t *testing.T) {
 		t.Errorf("Parse(compare errors) mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestParseAccordionBlock(t *testing.T) {
+	src := strings.Join([]string{
+		"## Deep Dives",
+		"",
+		"```accordion",
+		"title: Subtle Invariants & Trade-offs",
+		"items:",
+		"  - title: Why FormatMoney uses uint64 arithmetic",
+		"    body: |",
+		"      Negating `math.MinInt64` overflows signed `int64`.",
+		"",
+		"      - Safe across all 4 currencies",
+		"  - title: What the test suite verifies",
+		"    open: true",
+		"    body: >",
+		"      Covers rounding ties and concurrent writes.",
+		"```",
+	}, "\n")
+
+	got, valErrs := Parse([]byte(src))
+	if len(valErrs) > 0 {
+		t.Fatalf("Parse() unexpected errors:\n%s", valErrs.Error())
+	}
+
+	want := spec.Document{
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "deep-dives",
+				Title:  "Deep Dives",
+				Nodes: []spec.Node{
+					&spec.AccordionBlock{
+						BlockIndex: 1,
+						SourceLine: 3,
+						Title:      "Subtle Invariants & Trade-offs",
+						Items: []spec.AccordionItem{
+							{
+								Title: "Why FormatMoney uses uint64 arithmetic",
+								Body:  "Negating `math.MinInt64` overflows signed `int64`.\n\n- Safe across all 4 currencies\n",
+								Open:  false,
+							},
+							{
+								Title: "What the test suite verifies",
+								Body:  "Covers rounding ties and concurrent writes.\n",
+								Open:  true,
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Parse(accordion) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseAccordionBlockErrors(t *testing.T) {
+	src := strings.Join([]string{
+		"## Errors",
+		"",
+		"```accordion",
+		"items:",
+		"  - title: Unknown field test",
+		"    tone: warning",
+		"    body: Some details.",
+		"```",
+		"",
+		"```accordion",
+		"items:",
+		"  - title: Missing body",
+		"```",
+		"",
+		"- nested list item",
+		"",
+		"  ```accordion",
+		"  items:",
+		"    - title: Nested",
+		"      body: Not allowed in list",
+		"  ```",
+	}, "\n")
+
+	_, gotErrs := Parse([]byte(src))
+
+	wantErrs := spec.ValidationErrors{
+		{
+			BlockIndex: 1,
+			BlockType:  "accordion",
+			Line:       6,
+			Message:    "field tone not found in type spec.AccordionItem",
+			Hint:       "allowed accordion fields: title, items (item fields: title, body, open)",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "accordion",
+			Line:       10,
+			Message:    "item #1: body is required",
+			Hint:       "add a Markdown body to item #1",
+		},
+		{
+			BlockType: "accordion",
+			Line:      17,
+			Message:   "typed accordion block cannot be nested inside a list",
+			Hint:      "move the accordion fence to top level, unindented outside the list",
+		},
+	}
+
+	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
+		t.Errorf("Parse(accordion errors) mismatch (-want +got):\n%s", diff)
+	}
+}

@@ -843,6 +843,7 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 	tests := []struct {
 		name         string
 		doc          spec.Document
+		wantBlocks   int
 		wantInHead   []string
 		absentInHead []string
 	}{
@@ -862,6 +863,7 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 				".braid-chart-ring{",
 				".braid-snippet{",
 				".braid-compare{",
+				".braid-accordion-item{",
 				".braid-diagram-popover",
 				"pre.chroma{",
 			},
@@ -916,7 +918,42 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 				},
 			},
 			wantInHead:   []string{".braid-callout{", ".braid-prose{", "pre.chroma{"},
-			absentInHead: []string{".braid-diagram-popover", ".braid-chart-ring{", ".braid-snippet{"},
+			absentInHead: []string{".braid-diagram-popover", ".braid-chart-ring{", ".braid-snippet{", ".braid-accordion-item{"},
+		},
+		{
+			name: "accordion pulls accordion and prose CSS without syntax when body has no code fence",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Accordion Plain"},
+				IntroNodes: []spec.Node{
+					&spec.AccordionBlock{
+						Title: "Invariants",
+						Items: []spec.AccordionItem{{
+							Title: "Why totals use int64 cents",
+							Body:  "Avoids binary floating-point rounding drift.",
+						}},
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-accordion-item{", ".braid-prose{"},
+			absentInHead: []string{"pre.chroma{", ".braid-callout{", ".braid-snippet{", ".braid-diagram-popover"},
+		},
+		{
+			name: "accordion pulls prose code-block syntax CSS when body includes a fenced code block",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Accordion Code"},
+				IntroNodes: []spec.Node{
+					&spec.AccordionBlock{
+						Items: []spec.AccordionItem{{
+							Title: "Reproducing locally",
+							Body:  "Run:\n\n```sh\ngo test -race ./...\n```",
+						}},
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-accordion-item{", ".braid-prose{", ".braid-prose pre.chroma{"},
+			absentInHead: []string{".braid-callout{", ".braid-diagram-popover", ".braid-chart-ring{", ".braid-snippet{"},
 		},
 		{
 			name: "cards-only keeps shared file-pill and inline-code styles without prose partial",
@@ -970,6 +1007,7 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 				".braid-cards-grid{",
 				".braid-callout{",
 				".braid-snippet{",
+				".braid-accordion-item{",
 			},
 		},
 	}
@@ -983,6 +1021,9 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 				t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
 			}
 			assertValidZeroJSHTML(t, res.HTML)
+			if tc.wantBlocks > 0 && res.BlockCount != tc.wantBlocks {
+				t.Errorf("BlockCount = %d, want %d", res.BlockCount, tc.wantBlocks)
+			}
 
 			head, _, ok := strings.Cut(string(res.HTML), "<body>")
 			if !ok {

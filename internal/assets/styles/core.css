@@ -610,8 +610,8 @@
 }
 
 @layer components {
-  /* Inline code pills and file badges shared across prose, callouts, cards, steps, and compare */
-  :where(.braid-prose, .braid-callout-body) :not(pre) > code,
+  /* Inline code pills and file badges shared across prose, callouts, accordions, cards, steps, and compare */
+  .braid-prose :not(pre) > code,
   :where(.braid-card-summary, .braid-card-quirk, .braid-step-detail, .braid-compare-desc, .braid-compare-why-body) code {
     padding: 0.1rem 0.38rem;
     border-radius: 0.3rem;

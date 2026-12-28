@@ -15,17 +15,18 @@ import (
 
 // BraidBlockCounts tracks rendered Braid visual block containers found in HTML.
 type BraidBlockCounts struct {
-	Diagrams int `json:"diagrams"`
-	Charts   int `json:"charts"`
-	Cards    int `json:"cards"`
-	Steps    int `json:"steps"`
-	Callouts int `json:"callouts"`
-	Snippets int `json:"snippets"`
-	Compares int `json:"compares"`
+	Diagrams   int `json:"diagrams"`
+	Charts     int `json:"charts"`
+	Cards      int `json:"cards"`
+	Steps      int `json:"steps"`
+	Callouts   int `json:"callouts"`
+	Snippets   int `json:"snippets"`
+	Compares   int `json:"compares"`
+	Accordions int `json:"accordions"`
 }
 
 func (c BraidBlockCounts) Total() int {
-	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares
+	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares + c.Accordions
 }
 
 // AuditResult summarizes deterministic checks on a generated HTML explainer (and
@@ -620,6 +621,8 @@ func countBraidBlocks(n *html.Node, counts *BraidBlockCounts) {
 				counts.Snippets++
 			case "braid-compare":
 				counts.Compares++
+			case "braid-accordion":
+				counts.Accordions++
 			}
 		}
 	}

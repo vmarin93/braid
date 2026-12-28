@@ -90,7 +90,7 @@ func TestEmbeddedCSS_MinifiedAndSharedPrimitivesInCore(t *testing.T) {
 
 	rawTotal := len(coreCSS) + len(proseCSS) + len(cardsCSS) + len(stepsCSS) +
 		len(calloutCSS) + len(chartCSS) + len(snippetCSS) + len(compareCSS) +
-		len(diagramCSS) + len(syntaxCSS)
+		len(accordionCSS) + len(diagramCSS) + len(syntaxCSS)
 	if len(StyleCSS) >= rawTotal {
 		t.Errorf("minified StyleCSS (%d B) should be smaller than raw partials (%d B)", len(StyleCSS), rawTotal)
 	}
@@ -110,6 +110,7 @@ func TestEmbeddedCSS_MinifiedAndSharedPrimitivesInCore(t *testing.T) {
 	for _, want := range []string{
 		"calc(4ch + var(--space-3) + var(--space-4))",
 		"calc(92dvh - 6rem)",
+		"calc(var(--radius-md) - 1px)",
 	} {
 		if !strings.Contains(StyleCSS, want) {
 			t.Errorf("minified StyleCSS corrupted calc() expression %q", want)

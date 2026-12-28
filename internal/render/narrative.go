@@ -57,6 +57,18 @@ type calloutView struct {
 	Body          template.HTML
 }
 
+type accordionItemView struct {
+	Title string
+	Body  template.HTML
+	Open  bool
+}
+
+type accordionView struct {
+	Title     string
+	AriaLabel string
+	Items     []accordionItemView
+}
+
 type proseView struct {
 	Content template.HTML
 }
@@ -111,8 +123,20 @@ var (
 			`<span class="braid-callout-badge">{{ .SeverityLabel }}</span>` +
 			`{{- if .Title }}<span class="braid-callout-title">{{ .Title }}</span>{{ end -}}` +
 			`</div>` +
-			`<div class="braid-callout-body">{{ .Body }}</div>` +
+			`<div class="braid-prose braid-callout-body">{{ .Body }}</div>` +
 			`</div>`,
+	))
+
+	accordionTmpl = template.Must(template.New("accordion").Parse(
+		`<figure class="braid-accordion" role="group" aria-label="{{ .AriaLabel }}">` +
+			`{{- if .Title }}<figcaption class="braid-accordion-title">{{ .Title }}</figcaption>{{ end -}}` +
+			`{{- range .Items -}}` +
+			`<details class="braid-accordion-item"{{ if .Open }} open{{ end }}>` +
+			`<summary class="braid-accordion-summary"><span class="braid-accordion-item-title">{{ .Title }}</span></summary>` +
+			`<div class="braid-prose braid-accordion-body">{{ .Body }}</div>` +
+			`</details>` +
+			`{{- end -}}` +
+			`</figure>`,
 	))
 
 	proseTmpl = template.Must(template.New("prose").Parse(
@@ -294,6 +318,41 @@ func RenderCallout(block *spec.CalloutBlock) (template.HTML, error) {
 		Body:          bodyHTML,
 	}
 	return execHTML(calloutTmpl, view, "callout template")
+}
+
+// RenderAccordion compiles a validated AccordionBlock into a zero-JS stack of
+// native, non-exclusive <details> panels (all closed by default unless item.Open is true).
+func RenderAccordion(block *spec.AccordionBlock) (template.HTML, error) {
+	if block == nil {
+		return "", errors.New("render accordion: block is nil")
+	}
+
+	title := strings.TrimSpace(block.Title)
+	ariaLabel := title
+	if ariaLabel == "" {
+		ariaLabel = "Deep dives"
+	}
+
+	items := make([]accordionItemView, 0, len(block.Items))
+	for i, item := range block.Items {
+		bodyHTML, err := renderMarkdownFragment(item.Body)
+		if err != nil {
+			return "", fmt.Errorf("render accordion: item #%d body: %w", i+1, err)
+		}
+
+		items = append(items, accordionItemView{
+			Title: strings.TrimSpace(item.Title),
+			Body:  bodyHTML,
+			Open:  item.Open,
+		})
+	}
+
+	view := accordionView{
+		Title:     title,
+		AriaLabel: ariaLabel,
+		Items:     items,
+	}
+	return execHTML(accordionTmpl, view, "accordion template")
 }
 
 // RenderMarkdown compiles a MarkdownBlock into safe, zero-JS HTML with GFM tables

@@ -213,7 +213,7 @@ func TestRenderCalloutSeveritiesAndMarkdownBody(t *testing.T) {
 				`<div class="braid-callout braid-callout-` + string(tc.severity) + `" role="note" data-severity="` + string(tc.severity) + `" aria-label="` + tc.wantBadge + `: Concurrency Note">`,
 				`<span class="braid-callout-badge">` + tc.wantBadge + `</span>`,
 				`<span class="braid-callout-title">Concurrency Note</span>`,
-				`<div class="braid-callout-body"><p>Wrap <code>c.seen</code> with a <code>sync.RWMutex</code>.</p>`,
+				`<div class="braid-prose braid-callout-body"><p>Wrap <code>c.seen</code> with a <code>sync.RWMutex</code>.</p>`,
 				`<ul>`,
 				`<li>Prevents map data races</li>`,
 				`<li>Keeps <strong>reads</strong> concurrent</li>`,
@@ -799,6 +799,100 @@ func TestRenderNarrativeAdversarialRegressions(t *testing.T) {
 					t.Errorf("%s missing expected safe link %q\noutput:\n%s", label, want, out)
 				}
 			}
+		}
+	})
+}
+
+func TestRenderAccordion(t *testing.T) {
+	t.Parallel()
+
+	t.Run("all closed by default with explicit open opt-in and rich Markdown body", func(t *testing.T) {
+		t.Parallel()
+
+		gotHTML, err := RenderAccordion(&spec.AccordionBlock{
+			Title: "Deep Dives & Trade-offs",
+			Items: []spec.AccordionItem{
+				{
+					Title: "Why FormatMoney uses uint64 arithmetic for negative values",
+					Body:  "Negating `math.MinInt64` overflows signed `int64`.\n\n- Handles `-9223372036854775808` safely\n- Verified across **4 currencies**",
+				},
+				{
+					Title: "What the automated test suite covers",
+					Open:  true,
+					Body:  "Run with race detection:\n\n```sh\ngo test -race ./...\n```",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("RenderAccordion() unexpected error: %v", err)
+		}
+
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+
+		for _, want := range []string{
+			`<figure class="braid-accordion" role="group" aria-label="Deep Dives &amp; Trade-offs">`,
+			`<figcaption class="braid-accordion-title">Deep Dives &amp; Trade-offs</figcaption>`,
+			`<details class="braid-accordion-item"><summary class="braid-accordion-summary"><span class="braid-accordion-item-title">Why FormatMoney uses uint64 arithmetic for negative values</span></summary>`,
+			`<div class="braid-prose braid-accordion-body"><p>Negating <code>math.MinInt64</code> overflows signed <code>int64</code>.</p>`,
+			`<li>Handles <code>-9223372036854775808</code> safely</li>`,
+			`<li>Verified across <strong>4 currencies</strong></li>`,
+			`<details class="braid-accordion-item" open><summary class="braid-accordion-summary"><span class="braid-accordion-item-title">What the automated test suite covers</span></summary>`,
+			`<pre class="chroma"`,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("accordion HTML missing %q\nfull output:\n%s", want, out)
+			}
+		}
+
+		if got := strings.Count(out, `<details class="braid-accordion-item" open>`); got != 1 {
+			t.Errorf("open details count = %d, want 1\noutput:\n%s", got, out)
+		}
+		if strings.Contains(out, ` name="`) {
+			t.Errorf("accordion should be non-exclusive (no name attribute on <details>)\noutput:\n%s", out)
+		}
+	})
+
+	t.Run("untitled fallback aria-label and XSS escaping", func(t *testing.T) {
+		t.Parallel()
+
+		gotHTML, err := RenderAccordion(&spec.AccordionBlock{
+			Items: []spec.AccordionItem{
+				{
+					Title: `<script>alert(1)</script> Why <T> matters`,
+					Body:  "<script>alert(2)</script>\n\nSafe [link](javascript:alert(3))",
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("RenderAccordion() unexpected error: %v", err)
+		}
+
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+
+		if strings.Contains(out, `<figcaption`) {
+			t.Errorf("untitled accordion should omit <figcaption>\noutput:\n%s", out)
+		}
+		if strings.Contains(out, ` open>`) {
+			t.Errorf("accordion items should all be closed by default\noutput:\n%s", out)
+		}
+		for _, want := range []string{
+			`<figure class="braid-accordion" role="group" aria-label="Deep dives">`,
+			`&lt;script&gt;alert(1)&lt;/script&gt; Why &lt;T&gt; matters`,
+			`<a href="">link</a>`,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("accordion HTML missing %q\nfull output:\n%s", want, out)
+			}
+		}
+	})
+
+	t.Run("nil block returns error", func(t *testing.T) {
+		t.Parallel()
+
+		if _, err := RenderAccordion(nil); err == nil {
+			t.Fatal("RenderAccordion(nil) error = nil, want non-nil")
 		}
 	})
 }

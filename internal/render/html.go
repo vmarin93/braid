@@ -441,6 +441,17 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 			}
 		}
 		return frag, "", nil
+	case *spec.AccordionBlock:
+		frag, err := RenderAccordion(b)
+		if err != nil {
+			return "", "", err
+		}
+		s.blockCount++
+		s.usedFeatures |= assets.FeatureAccordion | assets.FeatureProse
+		if strings.Contains(string(frag), chromaPrePrefix) {
+			s.usedFeatures |= assets.FeatureSyntax
+		}
+		return frag, "", nil
 	default:
 		return "", "", fmt.Errorf("render document: unsupported node type %T", node)
 	}

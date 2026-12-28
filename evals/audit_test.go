@@ -53,7 +53,7 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
 		}
 	})
 
-	t.Run("braid HTML excludes popover zoom duplicate SVGs and counts all 7 block types", func(t *testing.T) {
+	t.Run("braid HTML excludes popover zoom duplicate SVGs and counts all 8 block types", func(t *testing.T) {
 		t.Parallel()
 
 		doc := []byte(`<!DOCTYPE html>
@@ -74,6 +74,7 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
   <figure class="braid-snippet"><pre class="chroma">code</pre></figure>
   <details class="braid-snippet braid-snippet-collapsible"><pre class="chroma">more</pre></details>
   <figure class="braid-compare"><pre class="chroma">before</pre><pre class="chroma">after</pre></figure>
+  <figure class="braid-accordion"><details class="braid-accordion-item"><summary>Deep dive</summary><p>Details</p></details></figure>
 </body>
 </html>`)
 
@@ -85,23 +86,24 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
 			SVGCount:       1, // popover zoom copy is excluded
 			HasStyle:       true,
 			HeadingCount:   1,
-			DetailsCount:   1,
+			DetailsCount:   2,
 			CodeBlockCount: 4,
 			BraidBlocks: BraidBlockCounts{
-				Diagrams: 1,
-				Charts:   1,
-				Cards:    1,
-				Steps:    1,
-				Callouts: 1,
-				Snippets: 2,
-				Compares: 1,
+				Diagrams:   1,
+				Charts:     1,
+				Cards:      1,
+				Steps:      1,
+				Callouts:   1,
+				Snippets:   2,
+				Compares:   1,
+				Accordions: 1,
 			},
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("AuditHTML() mismatch (-want +got):\n%s", diff)
 		}
-		if got.BraidBlocks.Total() != 8 {
-			t.Errorf("BraidBlocks.Total() = %d, want 8", got.BraidBlocks.Total())
+		if got.BraidBlocks.Total() != 9 {
+			t.Errorf("BraidBlocks.Total() = %d, want 9", got.BraidBlocks.Total())
 		}
 	})
 }

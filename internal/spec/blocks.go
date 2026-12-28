@@ -583,3 +583,60 @@ func validateFileSlice(blockType, fieldPrefix string, file *string, lines string
 
 	return start, end, errs
 }
+
+// AccordionBlock renders a stack of native <details> deep-dive panels.
+type AccordionBlock struct {
+	BlockMeta `yaml:"-"`
+	Title     string          `yaml:"title"`
+	Items     []AccordionItem `yaml:"items"`
+}
+
+// AccordionItem is a single collapsible topic inside an AccordionBlock.
+type AccordionItem struct {
+	Title string `yaml:"title"`
+	Body  string `yaml:"body"`
+	Open  bool   `yaml:"open"`
+}
+
+func (*AccordionBlock) node()             {}
+func (*AccordionBlock) BlockType() string { return "accordion" }
+
+func (b *AccordionBlock) Validate() []ValidationError {
+	if b == nil {
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
+	}
+
+	var errs []ValidationError
+
+	if len(b.Items) == 0 {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   "items is required",
+			Hint:      "add at least one item with title and body",
+		})
+		return errs
+	}
+
+	for i, item := range b.Items {
+		num := i + 1
+		if strings.TrimSpace(item.Title) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: b.BlockType(),
+				Message:   fmt.Sprintf("item #%d: title is required", num),
+				Hint:      fmt.Sprintf("add a scannable title or question to item #%d", num),
+			})
+		}
+		if strings.TrimSpace(item.Body) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: b.BlockType(),
+				Message:   fmt.Sprintf("item #%d: body is required", num),
+				Hint:      fmt.Sprintf("add a Markdown body to item #%d", num),
+			})
+		}
+	}
+
+	return errs
+}

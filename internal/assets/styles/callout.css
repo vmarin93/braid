@@ -169,13 +169,9 @@
   }
 
   .braid-callout-body {
-    display: flex;
-    flex-direction: column;
     gap: var(--space-2);
     font-size: 0.9375rem;
     line-height: 1.55;
-    color: var(--color-text);
-    overflow-wrap: break-word;
   }
 }
 
