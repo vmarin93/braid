@@ -750,3 +750,89 @@ func TestRender_CompareBlockCountsAndNoCalloutFilter(t *testing.T) {
 		t.Errorf("rendered HTML missing expected compare panel or resolved file slice")
 	}
 }
+
+func TestRender_DiagramFontHoistingAcrossMultipleDiagrams(t *testing.T) {
+	t.Parallel()
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{
+			Title:  "Multi-Diagram Fonts",
+			Accent: spec.AccentColorTeal,
+		},
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "first",
+				Title:  "First Diagram",
+				Nodes: []spec.Node{
+					&spec.DiagramBlock{
+						BlockIndex: 1,
+						SourceLine: 10,
+						Source: strings.Join([]string{
+							`alpha: "Alpha Entry" { class: entry }`,
+							`beta: "Beta Core" { class: core }`,
+							`alpha -> beta: "request"`,
+						}, "\n"),
+					},
+				},
+			},
+			{
+				Number: 2,
+				ID:     "second",
+				Title:  "Second Diagram",
+				Nodes: []spec.Node{
+					&spec.DiagramBlock{
+						BlockIndex: 2,
+						SourceLine: 25,
+						Source: strings.Join([]string{
+							`zebra: "Zebra Queue" { class: aux }`,
+							`vault: "Vault DB" { class: store }`,
+							`zebra -> vault: "persist" { class: async }`,
+						}, "\n"),
+					},
+				},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, nil)
+	if err != nil {
+		t.Fatalf("Render() unexpected error: %v", err)
+	}
+	if len(valErrs) > 0 {
+		t.Fatalf("Render() unexpected validation errors:\n%s", valErrs.Error())
+	}
+
+	assertValidZeroJSHTML(t, res.HTML)
+	out := string(res.HTML)
+	head, body, ok := strings.Cut(out, "<body>")
+	if !ok {
+		t.Fatal("rendered HTML missing <body>")
+	}
+
+	// Zero @font-face declarations should remain inside individual <svg> elements in <body>.
+	if strings.Contains(body, "@font-face") {
+		t.Errorf("expected zero @font-face declarations in <body>, found %d", strings.Count(body, "@font-face"))
+	}
+
+	// Each used standard weight (regular, bold) must be emitted exactly once in <head>
+	// across both diagrams and both inline/zoom views.
+	if got := strings.Count(head, "@font-face{font-family:braid-d2-font-regular;"); got != 1 {
+		t.Errorf("regular @font-face count in <head> = %d, want 1", got)
+	}
+	if got := strings.Count(head, "@font-face{font-family:braid-d2-font-bold;"); got != 1 {
+		t.Errorf("bold @font-face count in <head> = %d, want 1", got)
+	}
+	if !strings.Contains(body, "font-family:braid-d2-font-regular") || !strings.Contains(body, "font-family:braid-d2-font-bold") {
+		t.Errorf("expected SVG styles in <body> to reference hoisted braid-d2-font-* families")
+	}
+
+	// Verify deterministic output across repeated renders.
+	res2, _, err := render.Render(t.Context(), doc, nil)
+	if err != nil {
+		t.Fatalf("second Render() error: %v", err)
+	}
+	if diff := cmp.Diff(string(res.HTML), string(res2.HTML)); diff != "" {
+		t.Errorf("multi-diagram Render() is not deterministic (-first +second):\n%s", diff)
+	}
+}

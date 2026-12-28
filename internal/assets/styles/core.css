@@ -1,4 +1,4 @@
-@layer reset, tokens, base, layout, components, syntax, utilities;
+@layer reset, tokens, base, layout, d2, components, syntax, utilities;
 
 @layer reset {
   :where(*, *::before, *::after) {

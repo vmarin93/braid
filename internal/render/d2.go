@@ -12,9 +12,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
 	"github.com/d2lang/d2/d2lib"
 	"github.com/d2lang/d2/d2parser"
+	"github.com/d2lang/d2/d2renderers/d2fonts"
 	"github.com/d2lang/d2/d2renderers/d2svg"
 	"github.com/d2lang/d2/d2target"
 	"github.com/d2lang/d2/d2themes/d2themescatalog"
@@ -31,18 +33,96 @@ const (
 	hintD2BuiltInShapes = "remove icon or shape: image and use built-in D2 shapes (e.g. cylinder, queue, person, cloud)"
 	hintD2SafeLinks     = "use http, https, mailto, #anchor, or a relative link"
 	hintD2OfflineMarkup = "remove raw HTML, scripts, event handlers, or external image/CSS references from the diagram"
+	hintD2BuiltInClass  = "use a built-in class (entry, core, related, aux, store, external, danger, async) or declare it under classes:"
+
+	// Built-in semantic D2 class prelude prepended to every diagram. Structural and
+	// font-weight properties live here so Dagre measures boxes accurately; color
+	// hierarchy lives in diagram.css using Braid's OKLCH light-dark() and data-accent tokens.
+	builtinD2Prelude = `classes: {
+  entry: { style.bold: true; style.border-radius: 8 }
+  core: { style.bold: true; style.border-radius: 8 }
+  related: { style.border-radius: 8 }
+  aux: { style.border-radius: 8 }
+  store: { shape: cylinder }
+  external: { style.stroke-dash: 4; style.border-radius: 8 }
+  danger: { style.bold: true; style.border-radius: 8 }
+  async: { style.stroke-dash: 5 }
+}
+`
+)
+
+var (
+	builtinD2PreludeLines = strings.Count(builtinD2Prelude, "\n")
+
+	builtinD2Classes = map[string]struct{}{
+		"entry":    {},
+		"core":     {},
+		"related":  {},
+		"aux":      {},
+		"store":    {},
+		"external": {},
+		"danger":   {},
+		"async":    {},
+	}
+
+	// Curated Braid light/dark hex overrides for standalone SVGs and D2's internal
+	// paint-visibility checks. Inside Braid HTML pages, @layer components in diagram.css
+	// maps these same theme slots to OKLCH light-dark() + data-accent custom properties.
+	braidLightThemeOverrides = &d2target.ThemeOverrides{
+		N1:  new("#0f172a"),
+		N2:  new("#475569"),
+		N3:  new("#94a3b8"),
+		N4:  new("#fef3c7"),
+		N5:  new("#f1f5f9"),
+		N6:  new("#f8fafc"),
+		N7:  new("#ffffff"),
+		B1:  new("#2563eb"),
+		B2:  new("#0d9488"),
+		B3:  new("#dbeafe"),
+		B4:  new("#eff6ff"),
+		B5:  new("#f8fafc"),
+		B6:  new("#ffffff"),
+		AA2: new("#0d9488"),
+		AA4: new("#f0fdfa"),
+		AA5: new("#ccfbf1"),
+		AB4: new("#fffbeb"),
+		AB5: new("#fef3c7"),
+	}
+
+	braidDarkThemeOverrides = &d2target.ThemeOverrides{
+		N1:  new("#f1f5f9"),
+		N2:  new("#94a3b8"),
+		N3:  new("#64748b"),
+		N4:  new("#3b2f15"),
+		N5:  new("#1e293b"),
+		N6:  new("#111827"),
+		N7:  new("#0f172a"),
+		B1:  new("#60a5fa"),
+		B2:  new("#2dd4bf"),
+		B3:  new("#1e3a5f"),
+		B4:  new("#17253d"),
+		B5:  new("#1e293b"),
+		B6:  new("#162033"),
+		AA2: new("#2dd4bf"),
+		AA4: new("#112b2c"),
+		AA5: new("#163b3c"),
+		AB4: new("#2d2312"),
+		AB5: new("#3b2e16"),
+	}
 )
 
 type diagramView struct {
 	AriaLabel string
 	PopoverID string
 	IsWide    bool
+	FontStyle template.HTML
 	InlineSVG template.HTML
 	ZoomSVG   template.HTML
 }
 
 var diagramTmpl = template.Must(template.New("diagram").Parse(
 	`<figure class="braid-diagram{{ if .IsWide }} braid-diagram-wide{{ end }}" role="group" aria-label="{{ .AriaLabel }}">` +
+		`{{ .FontStyle }}` +
 		`<div class="braid-diagram-toolbar">` +
 		`{{ if .IsWide }}<span class="braid-diagram-hint">Scroll horizontally or expand</span>{{ end }}` +
 		`<button type="button" class="braid-diagram-zoom-btn" popovertarget="{{ .PopoverID }}" popovertargetaction="show" aria-label="Expand {{ .AriaLabel }}">Expand</button>` +
@@ -62,10 +142,21 @@ var diagramTmpl = template.Must(template.New("diagram").Parse(
 // SVG markup paired with a zero-JS popover zoom lightbox.
 //
 // Author-fixable D2 syntax, layout-config, and safety errors (disallowed icons,
-// multi-board directives, unsafe links, or external CSS/image refs) are returned as
-// ValidationErrors so callers can collect all document issues in one pass. Context
-// cancellation and unexpected runtime failures are returned as the final error.
+// multi-board directives, unsafe links, unknown classes, or external CSS/image refs)
+// are returned as ValidationErrors so callers can collect all document issues in one
+// pass. Context cancellation and unexpected runtime failures are returned as the final error.
 func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int) (template.HTML, []spec.ValidationError, error) {
+	localFonts := newDiagramFontRegistry()
+	return renderDiagram(ctx, block, diagramNum, localFonts, true)
+}
+
+func renderDiagram(
+	ctx context.Context,
+	block *spec.DiagramBlock,
+	diagramNum int,
+	fonts *diagramFontRegistry,
+	embedFontStyle bool,
+) (template.HTML, []spec.ValidationError, error) {
 	if ctx == nil {
 		return "", nil, errors.New("render diagram: context is nil")
 	}
@@ -92,8 +183,8 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 		ThemeID:            new(d2themescatalog.NeutralDefault.ID),
 		DarkThemeID:        new(d2themescatalog.DarkMauve.ID),
 		Sketch:             new(false),
-		ThemeOverrides:     &d2target.ThemeOverrides{},
-		DarkThemeOverrides: &d2target.ThemeOverrides{},
+		ThemeOverrides:     braidLightThemeOverrides,
+		DarkThemeOverrides: braidDarkThemeOverrides,
 		Pad:                new(defaultDiagramPad),
 		Scale:              new(1.0),
 		AnimateTweens:      new(false),
@@ -101,7 +192,7 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 		// so each compile allocates a goroutine-safe ruler while sharing font atlases.
 	}
 
-	diagram, _, err := d2lib.Compile(ctx, block.Source, compileOpts)
+	diagram, _, err := d2lib.Compile(ctx, builtinD2Prelude+block.Source, compileOpts)
 	if err != nil {
 		if isContextError(ctx, err) {
 			return "", nil, fmt.Errorf("compile d2 diagram: %w", err)
@@ -109,7 +200,8 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 		return "", mapD2CompileErrors(block, err), nil
 	}
 
-	if valErrs := validateDiagramTarget(block, diagram); len(valErrs) > 0 {
+	declaredClasses := extractDeclaredD2Classes(block.Source)
+	if valErrs := validateDiagramTarget(block, diagram, declaredClasses); len(valErrs) > 0 {
 		return "", valErrs, nil
 	}
 
@@ -118,7 +210,7 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 	// Compact diagrams shrink inline via max-inline-size: 100% and fit the zoom lightbox
 	// with Scale -1.0 + Center; ultra-wide ribbons keep 1:1 Scale in both views so text
 	// stays legible with horizontal scroll instead of crushing labels below readable size.
-	inlineSVG, dims, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "inline", 1.0, false)
+	inlineSVG, dims, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "inline", 1.0, false, fonts)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
 	}
@@ -131,18 +223,24 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 		zoomCenter = false
 	}
 
-	zoomSVG, _, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "zoom", zoomScale, zoomCenter)
+	zoomSVG, _, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "zoom", zoomScale, zoomCenter, fonts)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
+	}
+
+	var fontStyle template.HTML
+	if embedFontStyle && fonts != nil {
+		fontStyle = fonts.StyleTag()
 	}
 
 	view := diagramView{
 		AriaLabel: diagramAriaLabel(diagram, diagramNum),
 		PopoverID: fmt.Sprintf("d2-zoom-%d", diagramNum),
 		IsWide:    isWide,
-		//nolint:gosec // G203: D2 SVG output is structurally verified zero-JS and offline-safe via sanitizeAndScopeSVG.
+		FontStyle: fontStyle,
+		//nolint:gosec // G203: D2 SVG output is structurally verified zero-JS and offline-safe via sanitizeAndScopeSVGWithFonts.
 		InlineSVG: template.HTML(inlineSVG),
-		//nolint:gosec // G203: D2 SVG output is structurally verified zero-JS and offline-safe via sanitizeAndScopeSVG.
+		//nolint:gosec // G203: D2 SVG output is structurally verified zero-JS and offline-safe via sanitizeAndScopeSVGWithFonts.
 		ZoomSVG: template.HTML(zoomSVG),
 	}
 	rendered, err := execHTML(diagramTmpl, view, "diagram template")
@@ -173,6 +271,7 @@ func renderSVGVariant(
 	variant string,
 	scale float64,
 	center bool,
+	fonts *diagramFontRegistry,
 ) (string, svgDimensions, []spec.ValidationError, error) {
 	salt := fmt.Sprintf("braid-d2-%d-%s", diagramNum, variant)
 	// Leave Title empty so d2svg only sets role="img" + <title> when the author sets
@@ -196,7 +295,7 @@ func renderSVGVariant(
 		}, nil
 	}
 
-	scoped, dims, reason, hint, err := sanitizeAndScopeSVG(rawSVG, salt)
+	scoped, dims, reason, hint, err := sanitizeAndScopeSVGWithFonts(rawSVG, salt, fonts, diagram.GetCorpus())
 	if err != nil {
 		return "", svgDimensions{}, nil, fmt.Errorf("process d2 svg (%s): %w", variant, err)
 	}
@@ -236,21 +335,29 @@ func isContextError(ctx context.Context, err error) bool {
 }
 
 func mapD2CompileErrors(block *spec.DiagramBlock, err error) []spec.ValidationError {
+	mapOne := func(d2Err d2ast.Error) spec.ValidationError {
+		line := block.SourceLine
+		msg := strings.TrimSpace(strings.TrimPrefix(d2Err.Message, d2Err.Range.String()+": "))
+		if block.SourceLine > 0 {
+			// d2ast.Position.Line is 0-based inside the compiled input (prelude + body);
+			// subtract builtinD2PreludeLines so line maps accurately relative to ```d2.
+			userLine0 := max(0, d2Err.Range.Start.Line-builtinD2PreludeLines)
+			line = block.SourceLine + userLine0 + 1
+		}
+		return diagramValidationError(block, line, msg, d2ErrorHint(msg))
+	}
+
 	var parseErr *d2parser.ParseError
 	if errors.As(err, &parseErr) && len(parseErr.Errors) > 0 {
 		out := make([]spec.ValidationError, 0, len(parseErr.Errors))
 		for _, d2Err := range parseErr.Errors {
-			line := block.SourceLine
-			msg := strings.TrimSpace(d2Err.Message)
-			if block.SourceLine > 0 {
-				// d2ast.Position.Line is 0-based inside the fenced block body;
-				// SourceLine points at the opening ```d2 fence line.
-				line = block.SourceLine + d2Err.Range.Start.Line + 1
-				msg = strings.TrimPrefix(msg, d2Err.Range.String()+": ")
-			}
-			out = append(out, diagramValidationError(block, line, msg, d2ErrorHint(msg)))
+			out = append(out, mapOne(d2Err))
 		}
 		return out
+	}
+
+	if astErr, ok := errors.AsType[d2ast.Error](err); ok {
+		return []spec.ValidationError{mapOne(astErr)}
 	}
 
 	msg := strings.TrimSpace(err.Error())
@@ -268,12 +375,54 @@ func d2ErrorHint(msg string) string {
 		return "remove raw HTML tags from D2 Markdown labels"
 	case strings.Contains(lower, "unsafe url scheme") || strings.Contains(lower, "unsafe link") || strings.Contains(lower, "unsafe href"):
 		return hintD2SafeLinks
+	case strings.Contains(lower, "class ") && strings.Contains(lower, "not found"):
+		return hintD2BuiltInClass
 	default:
 		return "check D2 syntax for unclosed quotes/braces, arrow operators (->), and valid shape properties"
 	}
 }
 
-func validateDiagramTarget(block *spec.DiagramBlock, diagram *d2target.Diagram) []spec.ValidationError {
+// extractDeclaredD2Classes scans top-level `classes: { ... }` and `classes.<name>`
+// declarations in the author's D2 source so user-defined classes pass validation
+// alongside Braid's built-in semantic vocabulary.
+func extractDeclaredD2Classes(source string) map[string]struct{} {
+	astMap, err := d2parser.Parse("", strings.NewReader(source), nil)
+	if err != nil || astMap == nil {
+		return nil
+	}
+
+	declared := make(map[string]struct{})
+	for _, node := range astMap.Nodes {
+		mk := node.MapKey
+		if mk == nil || mk.Key == nil || len(mk.Key.Path) == 0 {
+			continue
+		}
+		first := mk.Key.Path[0].Unbox()
+		if first == nil || !strings.EqualFold(first.ScalarString(), "classes") {
+			continue
+		}
+		if len(mk.Key.Path) >= 2 {
+			if name := mk.Key.Path[1].Unbox(); name != nil {
+				declared[strings.ToLower(name.ScalarString())] = struct{}{}
+			}
+			continue
+		}
+		if mk.Value.Map == nil {
+			continue
+		}
+		for _, child := range mk.Value.Map.Nodes {
+			if child.MapKey == nil || child.MapKey.Key == nil || len(child.MapKey.Key.Path) == 0 {
+				continue
+			}
+			if name := child.MapKey.Key.Path[0].Unbox(); name != nil {
+				declared[strings.ToLower(name.ScalarString())] = struct{}{}
+			}
+		}
+	}
+	return declared
+}
+
+func validateDiagramTarget(block *spec.DiagramBlock, diagram *d2target.Diagram, declaredClasses map[string]struct{}) []spec.ValidationError {
 	var errs []spec.ValidationError
 
 	if len(diagram.Layers) > 0 || len(diagram.Scenarios) > 0 || len(diagram.Steps) > 0 {
@@ -290,7 +439,31 @@ func validateDiagramTarget(block *spec.DiagramBlock, diagram *d2target.Diagram) 
 		}
 	}
 
+	checkClasses := func(classes []string, label string, isEdge bool) {
+		for _, cls := range classes {
+			if _, isBuiltin := builtinD2Classes[cls]; isBuiltin {
+				if isEdge && cls == "store" {
+					errs = append(errs, diagramValidationError(
+						block, 0,
+						fmt.Sprintf("%s uses shape-only class %q on a connection", label, cls),
+						"use async or danger on connections, and reserve store for database/storage nodes",
+					))
+				}
+				continue
+			}
+			if _, isDeclared := declaredClasses[strings.ToLower(cls)]; isDeclared {
+				continue
+			}
+			errs = append(errs, diagramValidationError(
+				block, 0,
+				fmt.Sprintf("%s uses unknown class %q", label, cls),
+				hintD2BuiltInClass,
+			))
+		}
+	}
+
 	checkShape := func(s d2target.Shape, label string) {
+		checkClasses(s.Classes, label, false)
 		if s.Icon != nil || strings.EqualFold(s.Type, d2target.ShapeImage) {
 			errs = append(errs, diagramValidationError(
 				block, 0,
@@ -315,6 +488,7 @@ func validateDiagramTarget(block *spec.DiagramBlock, diagram *d2target.Diagram) 
 	}
 
 	checkConn := func(c d2target.Connection, label string) {
+		checkClasses(c.Classes, label, true)
 		if c.Icon != nil {
 			errs = append(errs, diagramValidationError(
 				block, 0,
@@ -350,14 +524,21 @@ func validateDiagramTarget(block *spec.DiagramBlock, diagram *d2target.Diagram) 
 	return errs
 }
 
-// sanitizeAndScopeSVG validates every SVG XML token against Braid's zero-JS and offline
-// invariants, scopes D2's unscoped <style> overlay selectors to the SVG's diagramHash,
-// and prefixes un-salted element IDs structurally without mutating visible text nodes.
 func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped string, dims svgDimensions, reason, hint string, err error) {
-	diagramHash, dims, unscoped, err := scanSVGMetadata(rawSVG)
+	return sanitizeAndScopeSVGWithFonts(rawSVG, prefix, nil, "")
+}
+
+// sanitizeAndScopeSVGWithFonts validates every SVG XML token against Braid's zero-JS
+// and offline invariants, scopes D2's unscoped <style> overlay selectors to the SVG's
+// diagramHash, prefixes un-salted element IDs structurally without mutating visible
+// text nodes, hoists @font-face rules when fonts != nil, and wraps D2's <style> block
+// in @layer d2 so diagram.css (@layer components) can cleanly theme it.
+func sanitizeAndScopeSVGWithFonts(rawSVG []byte, prefix string, fonts *diagramFontRegistry, extraCorpus string) (scoped string, dims svgDimensions, reason, hint string, err error) {
+	diagramHash, dims, unscoped, renderedText, err := scanSVGMetadata(rawSVG)
 	if err != nil {
 		return "", svgDimensions{}, "", "", err
 	}
+	fullCorpus := extraCorpus + renderedText
 
 	dec := xml.NewDecoder(bytes.NewReader(rawSVG))
 	var out strings.Builder
@@ -441,7 +622,15 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped string, dims svgD
 					if reason, hint := validateSVGStyleCSS(css); reason != "" {
 						return "", dims, reason, hint, nil
 					}
-					out.WriteString(scopeStyleBlock(css, diagramHash, prefix, unscoped))
+					scopedCSS := scopeStyleBlock(css, diagramHash, prefix, unscoped)
+					if fonts != nil {
+						scopedCSS = hoistStyleFonts(scopedCSS, fonts, fullCorpus)
+					}
+					if strings.TrimSpace(scopedCSS) != "" {
+						out.WriteString("@layer d2{")
+						out.WriteString(scopedCSS)
+						out.WriteByte('}')
+					}
 				}
 			}
 			out.WriteString("</")
@@ -461,13 +650,16 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped string, dims svgD
 }
 
 // scanSVGMetadata reads D2's salted diagramHash class, root viewBox dimensions,
-// and every element ID that does not already embed the diagramHash token.
-func scanSVGMetadata(rawSVG []byte) (string, svgDimensions, map[string]struct{}, error) {
+// every element ID that does not already embed the diagramHash token, and all
+// rendered text content (for page-wide font subsetting).
+func scanSVGMetadata(rawSVG []byte) (string, svgDimensions, map[string]struct{}, string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(rawSVG))
 	var diagramHash string
 	var dims svgDimensions
 	var allIDs []string
+	var textBuf strings.Builder
 	seenRootSVG := false
+	styleDepth := 0
 
 	for {
 		tok, err := dec.Token()
@@ -475,31 +667,43 @@ func scanSVGMetadata(rawSVG []byte) (string, svgDimensions, map[string]struct{},
 			break
 		}
 		if err != nil {
-			return "", svgDimensions{}, nil, fmt.Errorf("parse svg xml: %w", err)
+			return "", svgDimensions{}, nil, "", fmt.Errorf("parse svg xml: %w", err)
 		}
-		start, ok := tok.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		isSVG := strings.EqualFold(start.Name.Local, "svg")
-		for _, attr := range start.Attr {
-			switch attr.Name.Local {
-			case "class":
-				if diagramHash == "" && isSVG {
-					diagramHash = extractDiagramHash(attr.Value)
-				}
-			case "viewBox":
-				if !seenRootSVG && isSVG {
-					dims = parseSVGViewBox(attr.Value)
-				}
-			case "id":
-				if attr.Value != "" {
-					allIDs = append(allIDs, attr.Value)
+		switch t := tok.(type) {
+		case xml.StartElement:
+			local := strings.ToLower(t.Name.Local)
+			if local == "style" {
+				styleDepth++
+				continue
+			}
+			isSVG := local == "svg"
+			for _, attr := range t.Attr {
+				switch attr.Name.Local {
+				case "class":
+					if diagramHash == "" && isSVG {
+						diagramHash = extractDiagramHash(attr.Value)
+					}
+				case "viewBox":
+					if !seenRootSVG && isSVG {
+						dims = parseSVGViewBox(attr.Value)
+					}
+				case "id":
+					if attr.Value != "" {
+						allIDs = append(allIDs, attr.Value)
+					}
 				}
 			}
-		}
-		if isSVG {
-			seenRootSVG = true
+			if isSVG {
+				seenRootSVG = true
+			}
+		case xml.EndElement:
+			if strings.EqualFold(t.Name.Local, "style") && styleDepth > 0 {
+				styleDepth--
+			}
+		case xml.CharData:
+			if styleDepth == 0 {
+				textBuf.Write(t)
+			}
 		}
 	}
 
@@ -511,7 +715,7 @@ func scanSVGMetadata(rawSVG []byte) (string, svgDimensions, map[string]struct{},
 		}
 		unscoped[id] = struct{}{}
 	}
-	return diagramHash, dims, unscoped, nil
+	return diagramHash, dims, unscoped, textBuf.String(), nil
 }
 
 func parseSVGViewBox(raw string) svgDimensions {
@@ -735,4 +939,272 @@ func scopeStyleBlock(css, diagramHash, prefix string, unscoped map[string]struct
 		).Replace(css)
 	}
 	return rewriteCSSURLRefs(css, prefix, unscoped)
+}
+
+type standardD2FontSpec struct {
+	role   string
+	family d2fonts.FontFamily
+	style  d2fonts.FontStyle
+}
+
+var standardD2Fonts = [...]standardD2FontSpec{
+	{role: "regular", family: d2fonts.SourceSansPro, style: d2fonts.FONT_STYLE_REGULAR},
+	{role: "semibold", family: d2fonts.SourceSansPro, style: d2fonts.FONT_STYLE_SEMIBOLD},
+	{role: "bold", family: d2fonts.SourceSansPro, style: d2fonts.FONT_STYLE_BOLD},
+	{role: "italic", family: d2fonts.SourceSansPro, style: d2fonts.FONT_STYLE_ITALIC},
+	{role: "mono", family: d2fonts.SourceCodePro, style: d2fonts.FONT_STYLE_REGULAR},
+	{role: "mono-semibold", family: d2fonts.SourceCodePro, style: d2fonts.FONT_STYLE_SEMIBOLD},
+	{role: "mono-bold", family: d2fonts.SourceCodePro, style: d2fonts.FONT_STYLE_BOLD},
+	{role: "mono-italic", family: d2fonts.SourceCodePro, style: d2fonts.FONT_STYLE_ITALIC},
+}
+
+type standardFaceState struct {
+	firstURI string
+	multiple bool
+	corpus   strings.Builder
+}
+
+type customFaceEntry struct {
+	family string
+	uri    string
+}
+
+// diagramFontRegistry hoists and deduplicates D2 @font-face declarations across
+// inline+zoom copies and multiple diagrams on the same page.
+//
+// For standard D2 faces (SourceSansPro / SourceCodePro):
+//   - If every occurrence shares one identical subset URI (e.g., inline + zoom of 1 diagram),
+//     that minimal subset URI is emitted once verbatim.
+//   - If multiple diagrams require different glyph subsets of the same face, a single
+//     page-wide WOFF2 subset is generated from their union corpus via d2fonts so each
+//     face is still emitted at most once per page.
+//
+// Any non-standard/fallback face is deduplicated by exact data URI.
+type diagramFontRegistry struct {
+	standard   map[string]*standardFaceState
+	customByID map[string]string
+	customList []customFaceEntry
+}
+
+func newDiagramFontRegistry() *diagramFontRegistry {
+	return &diagramFontRegistry{
+		standard:   make(map[string]*standardFaceState),
+		customByID: make(map[string]string),
+	}
+}
+
+func (r *diagramFontRegistry) register(origFamily, uri, corpus string) string {
+	if role, ok := parseStandardD2FontRole(origFamily); ok {
+		st, exists := r.standard[role]
+		if !exists {
+			st = &standardFaceState{firstURI: uri}
+			r.standard[role] = st
+		} else if st.firstURI != uri {
+			st.multiple = true
+		}
+		st.corpus.WriteString(corpus)
+		return "braid-d2-font-" + role
+	}
+
+	if existing, ok := r.customByID[uri]; ok {
+		return existing
+	}
+	family := fmt.Sprintf("braid-d2-font-custom-%d", len(r.customList)+1)
+	r.customByID[uri] = family
+	r.customList = append(r.customList, customFaceEntry{family: family, uri: uri})
+	return family
+}
+
+func (r *diagramFontRegistry) StyleTag() template.HTML {
+	if r == nil || (len(r.standard) == 0 && len(r.customList) == 0) {
+		return ""
+	}
+
+	var b strings.Builder
+	for _, spec := range standardD2Fonts {
+		st, ok := r.standard[spec.role]
+		if !ok {
+			continue
+		}
+		uri := st.firstURI
+		if st.multiple {
+			uri = spec.family.Font(0, spec.style).GetSVGEncodedSubset(st.corpus.String())
+		}
+		writeHoistedFontFace(&b, "braid-d2-font-"+spec.role, uri)
+	}
+	for _, entry := range r.customList {
+		writeHoistedFontFace(&b, entry.family, entry.uri)
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	css := b.String()
+	if strings.Contains(strings.ToLower(css), "</style") {
+		return ""
+	}
+	//nolint:gosec // G203: css contains only validated/generated @font-face rules with base64 font data URIs.
+	return template.HTML("<style>" + css + "</style>")
+}
+
+func writeHoistedFontFace(b *strings.Builder, family, uri string) {
+	b.WriteString("@font-face{font-family:")
+	b.WriteString(family)
+	b.WriteString(";src:url(")
+	if strings.ContainsAny(uri, " \t\r\n\f()'\"\\") {
+		b.WriteByte('"')
+		b.WriteString(uri)
+		b.WriteByte('"')
+	} else {
+		b.WriteString(uri)
+	}
+	b.WriteString(")}")
+}
+
+func parseStandardD2FontRole(origFamily string) (string, bool) {
+	_, role, ok := strings.Cut(origFamily, "-font-")
+	if !ok {
+		return "", false
+	}
+	for _, spec := range standardD2Fonts {
+		if spec.role == role {
+			return role, true
+		}
+	}
+	return "", false
+}
+
+// hoistStyleFonts strips @font-face declarations from an SVG <style> block, registers
+// them with fonts, and rewrites matching font-family references to the shared names.
+func hoistStyleFonts(css string, fonts *diagramFontRegistry, corpus string) string {
+	const marker = "@font-face"
+	if fonts == nil || !strings.Contains(css, marker) {
+		return css
+	}
+
+	var out strings.Builder
+	out.Grow(len(css))
+	var replacements []string
+
+	rest := css
+	for {
+		idx := strings.Index(rest, marker)
+		if idx == -1 {
+			out.WriteString(rest)
+			break
+		}
+		out.WriteString(rest[:idx])
+
+		afterMarker := rest[idx+len(marker):]
+		openIdx := strings.IndexByte(afterMarker, '{')
+		if openIdx == -1 {
+			out.WriteString(rest[idx:])
+			break
+		}
+		closeIdx := strings.IndexByte(afterMarker[openIdx+1:], '}')
+		if closeIdx == -1 {
+			out.WriteString(rest[idx:])
+			break
+		}
+
+		body := afterMarker[openIdx+1 : openIdx+1+closeIdx]
+		origFamily, uri, ok := parseFontFaceRule(body)
+		if !ok {
+			// Preserve unexpected @font-face shapes intact.
+			out.WriteString(rest[idx : idx+len(marker)+openIdx+1+closeIdx+1])
+		} else {
+			sharedFamily := fonts.register(origFamily, uri, corpus)
+			if origFamily != sharedFamily {
+				replacements = append(replacements,
+					`font-family:"`+origFamily+`"`, `font-family:`+sharedFamily,
+					`font-family:'`+origFamily+`'`, `font-family:`+sharedFamily,
+					`font-family:`+origFamily, `font-family:`+sharedFamily,
+				)
+			}
+		}
+
+		rest = afterMarker[openIdx+1+closeIdx+1:]
+	}
+
+	result := out.String()
+	if len(replacements) > 0 {
+		result = strings.NewReplacer(replacements...).Replace(result)
+	}
+	return result
+}
+
+func parseFontFaceRule(body string) (family, uri string, ok bool) {
+	for _, decl := range splitTopLevelCSSDeclarations(body) {
+		prop, val, found := strings.Cut(decl, ":")
+		if !found {
+			continue
+		}
+		prop = strings.ToLower(strings.TrimSpace(prop))
+		val = strings.TrimSpace(val)
+		switch prop {
+		case "font-family":
+			family = strings.Trim(val, `"'`)
+		case "src":
+			if u, hasURL := extractSingleCSSURL(val); hasURL {
+				uri = u
+			}
+		}
+	}
+	if family == "" || uri == "" {
+		return "", "", false
+	}
+	return family, uri, true
+}
+
+// splitTopLevelCSSDeclarations splits a CSS declaration block on ';' while ignoring
+// semicolons inside parentheses or quotes (such as `url(data:font/woff2;base64,...)`).
+func splitTopLevelCSSDeclarations(body string) []string {
+	var decls []string
+	parenDepth := 0
+	var quote byte
+	start := 0
+	for i := range len(body) {
+		c := body[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '(':
+			parenDepth++
+		case ')':
+			if parenDepth > 0 {
+				parenDepth--
+			}
+		case ';':
+			if parenDepth == 0 {
+				decls = append(decls, body[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if start < len(body) {
+		decls = append(decls, body[start:])
+	}
+	return decls
+}
+
+func extractSingleCSSURL(val string) (string, bool) {
+	idx := indexFoldURL(val)
+	if idx == -1 {
+		return "", false
+	}
+	rawTarget, _, ok := strings.Cut(val[idx+4:], ")")
+	if !ok {
+		return "", false
+	}
+	target := strings.TrimSpace(rawTarget)
+	target = strings.Trim(target, `"'`)
+	if target == "" {
+		return "", false
+	}
+	return target, true
 }

@@ -49,9 +49,25 @@ func TestRenderDiagramValidAndPopoverStructure(t *testing.T) {
 		`<div class="braid-diagram-popover-canvas" tabindex="0"><svg`,
 		`preserveAspectRatio="xMidYMid meet"`,
 		`prefers-color-scheme:dark`,
+		`@layer d2{`,
+		`font-family:braid-d2-font-`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("RenderDiagram() output missing %q", want)
+		}
+	}
+
+	// Standalone RenderDiagram hoists inline+zoom @font-face into one <style> inside
+	// <figure> (no per-SVG @font-face duplication) and replaces NeutralDefault/DarkMauve.
+	if count := strings.Count(out, "@font-face{font-family:braid-d2-font-regular;"); count != 1 {
+		t.Errorf("expected 1 hoisted regular @font-face, got %d", count)
+	}
+	if _, afterCanvas, ok := strings.Cut(out, `<div class="braid-diagram-canvas"`); !ok || strings.Contains(afterCanvas, "@font-face") {
+		t.Errorf("expected zero @font-face rules inside inline/zoom <svg> elements")
+	}
+	for _, oldThemeHex := range []string{"#0d32b2", "#cba6f7"} {
+		if strings.Contains(strings.ToLower(out), oldThemeHex) {
+			t.Errorf("RenderDiagram() still emitted old default theme color %q", oldThemeHex)
 		}
 	}
 
@@ -284,6 +300,31 @@ func TestRenderDiagramSyntaxErrorsMapToDocumentLines(t *testing.T) {
 		if valErrs[0].Line != 0 {
 			t.Errorf("Line = %d, want 0 when block.SourceLine is unset", valErrs[0].Line)
 		}
+		// Stripping the shifted prelude range prefix keeps error messages clean.
+		if strings.HasPrefix(valErrs[0].Message, "1") {
+			t.Errorf("Message leaked shifted prelude line number: %q", valErrs[0].Message)
+		}
+	})
+
+	t.Run("first body line error subtracts prelude offset accurately", func(t *testing.T) {
+		t.Parallel()
+
+		block := &spec.DiagramBlock{
+			BlockIndex: 1,
+			SourceLine: 15,
+			Source:     `bad: "unterminated on line 1`,
+		}
+
+		_, valErrs, err := RenderDiagram(t.Context(), block, 1)
+		if err != nil {
+			t.Fatalf("RenderDiagram() unexpected runtime error: %v", err)
+		}
+		if len(valErrs) == 0 {
+			t.Fatal("expected validation error, got none")
+		}
+		if valErrs[0].Line != 16 {
+			t.Errorf("Line = %d, want 16 (SourceLine 15 + 1)", valErrs[0].Line)
+		}
 	})
 }
 
@@ -422,6 +463,30 @@ func TestRenderDiagramDisallowedFeaturesFailValidation(t *testing.T) {
 			}, "\n"),
 			wantMessage: "external CSS reference",
 			wantHint:    "external image/CSS references",
+		},
+		{
+			name:        "unknown class on shape rejected with built-in hint",
+			source:      "api.class: nonexistent\napi -> db",
+			wantMessage: `shape "api" uses unknown class "nonexistent"`,
+			wantHint:    "entry, core, related, aux, store, external, danger, async",
+		},
+		{
+			name:        "uppercase built-in class rejected to preserve CSS matching",
+			source:      "api.class: Core\napi -> db",
+			wantMessage: `shape "api" uses unknown class "Core"`,
+			wantHint:    "entry, core, related, aux, store, external, danger, async",
+		},
+		{
+			name:        "unknown class on connection rejected with built-in hint",
+			source:      "a -> b: \"call\" { class: bogus_edge }",
+			wantMessage: `uses unknown class "bogus_edge"`,
+			wantHint:    "entry, core, related, aux, store, external, danger, async",
+		},
+		{
+			name:        "shape-only store class on connection rejected",
+			source:      "a -> b { class: store }",
+			wantMessage: `uses shape-only class "store" on a connection`,
+			wantHint:    "use async or danger on connections",
 		},
 		{
 			name: "latex mmlToken javascript href blocked",
@@ -716,6 +781,70 @@ func TestRenderDiagramWideRibbonMode(t *testing.T) {
 	zoomSVGTag, _, _ := strings.Cut(afterZoom, ">")
 	if !strings.Contains(zoomSVGTag, `width="`) || !strings.Contains(zoomSVGTag, `height="`) {
 		t.Errorf("wide diagram popover <svg> should keep intrinsic width/height (Scale: 1.0), got: %s", zoomSVGTag)
+	}
+}
+
+func TestRenderDiagramSemanticClassesAndCustomClasses(t *testing.T) {
+	t.Parallel()
+
+	block := &spec.DiagramBlock{
+		Source: strings.Join([]string{
+			"classes: {",
+			`  custom_note: { style.fill: "#fef9c3" }`,
+			"}",
+			`classes.custom_edge: { style.stroke-width: 3 }`,
+			`req: "HTTP Request" { class: entry }`,
+			`svc: "Order Engine" { class: core }`,
+			`sub: "Line Items" { class: related }`,
+			`cache: "Redis Cache" { class: aux }`,
+			`db: "Postgres" { class: store }`,
+			`stripe: "Stripe API" { class: external }`,
+			`dlq: "Dead Letter" { class: danger }`,
+			`note: "Author Custom" { class: custom_note }`,
+			`orders: {`,
+			`  shape: sql_table`,
+			`  class: core`,
+			`  id: int { constraint: primary_key }`,
+			`}`,
+			`req -> svc: "sync"`,
+			`svc -> sub: "1 : N"`,
+			`svc -> cache: "lookup" { class: custom_edge }`,
+			`svc -> db: "write"`,
+			`svc -> stripe: "charge" { class: async }`,
+			`svc -> dlq: "fail" { class: danger }`,
+			`svc -> orders`,
+			`svc -> note`,
+		}, "\n"),
+	}
+
+	gotHTML, valErrs, err := RenderDiagram(t.Context(), block, 1)
+	if err != nil {
+		t.Fatalf("RenderDiagram() unexpected runtime error: %v", err)
+	}
+	if len(valErrs) > 0 {
+		t.Fatalf("RenderDiagram() unexpected validation errors: %v", valErrs)
+	}
+
+	out := string(gotHTML)
+	for _, want := range []string{
+		` entry"`,
+		` core"`,
+		` related"`,
+		` aux"`,
+		` store"`,
+		` external"`,
+		` danger"`,
+		` async"`,
+		` custom_note"`,
+		` custom_edge"`,
+		`stroke-dasharray:`,
+		`text-bold`,
+		`#fef9c3`,
+		`class_header`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("semantic diagram output missing %q", want)
+		}
 	}
 }
 

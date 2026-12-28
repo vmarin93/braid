@@ -1,11 +1,47 @@
 @layer components {
   /* D2 diagrams & zero-JS popover zoom lightbox */
   .braid-diagram {
+    /* Braid OKLCH D2 palette tokens (harmonized with data-accent & light-dark) */
+    --d2-n1: var(--color-text);
+    --d2-n2: var(--color-text-muted);
+    --d2-n3: var(--color-border-strong);
+    --d2-n4: var(--hue-amber-soft);
+    --d2-n5: var(--color-surface-subtle);
+    --d2-n6: var(--color-bg);
+    --d2-n7: var(--color-surface);
+    --d2-b1: var(--color-accent);
+    --d2-b1-shape-stroke: color-mix(in oklab, var(--color-accent) 72%, var(--color-text-muted));
+    --d2-b2: var(--color-accent-secondary);
+    --d2-b3: var(--color-accent-soft);
+    --d2-b4: color-mix(in oklab, var(--color-surface) 82%, var(--color-accent-soft));
+    --d2-b5: color-mix(in oklab, var(--color-surface) 91%, var(--color-accent-soft));
+    --d2-b6: var(--color-surface);
+    --d2-aa2: var(--hue-teal);
+    --d2-aa4: var(--hue-teal-soft);
+    --d2-aa5: color-mix(in oklab, var(--hue-teal-soft) 72%, var(--color-surface));
+    --d2-ab4: var(--hue-amber-soft);
+    --d2-ab5: color-mix(in oklab, var(--hue-amber-soft) 72%, var(--color-surface));
+
+    --d2-entry-fill: light-dark(#0f172a, #e2e8f0);
+    --d2-entry-stroke: light-dark(#0f172a, #f8fafc);
+    --d2-entry-text: light-dark(#ffffff, #0f172a);
+    --d2-store-fill: var(--hue-teal-soft);
+    --d2-store-stroke: var(--hue-teal);
+    --d2-store-text: var(--hue-teal-strong);
+
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
     overflow: hidden;
+  }
+
+  :root[data-accent="teal"] .braid-diagram {
+    --d2-aa4: var(--hue-cyan-soft);
+    --d2-aa5: color-mix(in oklab, var(--hue-cyan-soft) 72%, var(--color-surface));
+    --d2-store-fill: var(--hue-cyan-soft);
+    --d2-store-stroke: var(--hue-cyan);
+    --d2-store-text: var(--hue-cyan-strong);
   }
 
   .braid-diagram-toolbar {
@@ -172,12 +208,197 @@
     max-inline-size: none;
     max-block-size: none;
   }
+
+  /* D2 theme-slot overrides: @layer components cleanly overrides @layer d2 */
+  :where(.braid-diagram .d2-svg) {
+    .fill-N1 { fill: var(--d2-n1); }
+    .fill-N2 { fill: var(--d2-n2); }
+    .fill-N3 { fill: var(--d2-n3); }
+    .fill-N4 { fill: var(--d2-n4); }
+    .fill-N5 { fill: var(--d2-n5); }
+    .fill-N6 { fill: var(--d2-n6); }
+    .fill-N7 { fill: var(--d2-n7); }
+    .fill-N5N7 { fill: var(--d2-n5); }
+
+    .fill-B1 { fill: var(--d2-b1); }
+    .fill-B2 { fill: var(--d2-b2); }
+    .fill-B3 { fill: var(--d2-b3); }
+    .fill-B4 { fill: var(--d2-b4); }
+    .fill-B5 { fill: var(--d2-b5); }
+    .fill-B6 { fill: var(--d2-b6); }
+
+    .fill-AA2 { fill: var(--d2-aa2); }
+    .fill-AA4 { fill: var(--d2-aa4); }
+    .fill-AA5 { fill: var(--d2-aa5); }
+    .fill-AB4 { fill: var(--d2-ab4); }
+    .fill-AB5 { fill: var(--d2-ab5); }
+
+    .stroke-N1 { stroke: var(--d2-n1); }
+    .stroke-N2 { stroke: var(--d2-n2); }
+    .stroke-N3 { stroke: var(--d2-n3); }
+    .stroke-N4 { stroke: var(--d2-n4); }
+    .stroke-N5 { stroke: var(--d2-n5); }
+    .stroke-N6 { stroke: var(--d2-n6); }
+    .stroke-N7 { stroke: var(--d2-n7); }
+
+    .stroke-B1 { stroke: var(--d2-b1); }
+    .shape > .stroke-B1 { stroke: var(--d2-b1-shape-stroke); }
+    .stroke-B2 { stroke: var(--d2-b2); }
+    .stroke-B3 { stroke: var(--d2-b3); }
+    .stroke-B4 { stroke: var(--d2-b4); }
+    .stroke-B5 { stroke: var(--d2-b5); }
+    .stroke-B6 { stroke: var(--d2-b6); }
+    .stroke-AA2 { stroke: var(--d2-aa2); }
+    .stroke-AA4 { stroke: var(--d2-aa4); }
+    .stroke-AA5 { stroke: var(--d2-aa5); }
+    .stroke-AB4 { stroke: var(--d2-ab4); }
+    .stroke-AB5 { stroke: var(--d2-ab5); }
+
+    .color-N1 { color: var(--d2-n1); }
+    .color-N2 { color: var(--d2-n2); }
+    .color-B1 { color: var(--d2-b1); }
+    .background-color-N7 { background-color: var(--d2-n7); }
+
+    /* Crisp edge-label pill backdrop & accented text (zero extra agent tokens) */
+    .edge-label-wash {
+      fill: color-mix(in oklab, var(--color-surface) 90%, var(--color-accent-soft));
+      fill-opacity: 0.96;
+      stroke: var(--color-accent-border);
+      stroke-width: 1px;
+    }
+
+    .edge-label-wash + text.fill-N2 {
+      fill: var(--color-accent-hover);
+    }
+
+    /* Built-in semantic D2 classes: direct-child & theme-class guarded so nested
+       container children and explicit author style.fill/stroke overrides stay intact. */
+    g.entry > g.shape > [class*="fill-"] {
+      fill: var(--d2-entry-fill);
+    }
+    g.entry > g.shape > [class*="stroke-"] {
+      stroke: var(--d2-entry-stroke);
+    }
+    g.entry > :is(text, a > text)[class*="fill-"] {
+      fill: var(--d2-entry-text);
+    }
+
+    g.core:not(:has(> .class_header)) > g.shape > [class*="fill-"] {
+      fill: var(--color-accent);
+    }
+    g.core > g.shape > [class*="stroke-"] {
+      stroke: var(--color-accent-hover);
+    }
+    g.core:not(:has(> .class_header)) > :is(text, a > text)[class*="fill-"] {
+      fill: var(--color-on-accent);
+    }
+    /* SQL table / class diagram support for `class: core` (used by Sub-Unit 8.5) */
+    g.core > rect.class_header[class*="fill-"] {
+      fill: var(--color-accent);
+    }
+    g.core > text.fill-N7 {
+      fill: var(--color-on-accent);
+    }
+
+    g.related > g.shape > [class*="fill-"] {
+      fill: var(--color-accent-soft);
+    }
+    g.related > g.shape > [class*="stroke-"] {
+      stroke: var(--color-accent);
+    }
+    g.related > :is(text, a > text)[class*="fill-"] {
+      fill: var(--color-accent-hover);
+    }
+
+    g.aux > g.shape > [class*="fill-"] {
+      fill: var(--hue-amber-soft);
+    }
+    g.aux > g.shape > [class*="stroke-"] {
+      stroke: var(--hue-amber);
+    }
+    g.aux > :is(text, a > text)[class*="fill-"] {
+      fill: var(--hue-amber-strong);
+    }
+
+    g.store > g.shape > [class*="fill-"] {
+      fill: var(--d2-store-fill);
+    }
+    g.store > g.shape > [class*="stroke-"] {
+      stroke: var(--d2-store-stroke);
+    }
+    g.store > :is(text, a > text)[class*="fill-"] {
+      fill: var(--d2-store-text);
+    }
+
+    g.external > g.shape > [class*="fill-"] {
+      fill: var(--color-surface-subtle);
+    }
+    g.external > g.shape > [class*="stroke-"] {
+      stroke: var(--color-border-strong);
+    }
+    g.external > :is(text, a > text)[class*="fill-"] {
+      fill: var(--color-text-muted);
+    }
+
+    g.danger > g.shape > [class*="fill-"] {
+      fill: var(--hue-rose-soft);
+    }
+    g.danger > g.shape > [class*="stroke-"] {
+      stroke: var(--hue-rose);
+    }
+    g.danger > :is(text, a > text)[class*="fill-"] {
+      fill: var(--hue-rose-strong);
+    }
+    g.danger > path.connection[class*="stroke-"] {
+      stroke: var(--hue-rose);
+    }
+    g.danger > .edge-label-wash {
+      fill: var(--hue-rose-soft);
+      stroke: var(--hue-rose-border);
+    }
+    g.danger > .edge-label-wash + text[class*="fill-"] {
+      fill: var(--hue-rose-strong);
+    }
+
+    g.async > path.connection[class*="stroke-"] {
+      stroke: var(--color-accent-secondary);
+    }
+    g.async > .edge-label-wash {
+      fill: color-mix(in oklab, var(--color-surface) 88%, var(--color-accent-secondary));
+      stroke: var(--color-accent-secondary);
+    }
+    g.async > .edge-label-wash + text[class*="fill-"] {
+      fill: var(--color-text);
+    }
+  }
 }
 
 @layer utilities {
   @media (forced-colors: active) {
     .braid-diagram {
       border: 1px solid CanvasText;
+    }
+
+    .braid-diagram .d2-svg .shape > :is(rect, path, circle, ellipse, polygon) {
+      fill: Canvas;
+      stroke: CanvasText;
+    }
+
+    .braid-diagram .d2-svg .connection {
+      stroke: CanvasText;
+    }
+
+    .braid-diagram .d2-svg marker .connection {
+      fill: CanvasText;
+    }
+
+    .braid-diagram .d2-svg text {
+      fill: CanvasText;
+    }
+
+    .braid-diagram .d2-svg .edge-label-wash {
+      fill: Canvas;
+      stroke: CanvasText;
     }
   }
 

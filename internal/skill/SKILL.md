@@ -12,31 +12,31 @@ description: >-
 Turn dense code into a scannable visual walkthrough using Braid blocks (`d2`, `compare`, `steps`, `cards`, `snippet`) wherever they clarify flow, contracts, or trade-offs.
 
 ## Workflow
-1. Read source **once with line numbers** (`nl -ba <file>`, or `grep -n` + `sed -n 'A,Bp'`, 1-2 files per call) instead of reading unnumbered files and re-scanning.
+1. Read source **once with line numbers** (`nl -ba <file>`, or `grep -n` + `sed -n 'A,Bp'`, 1-2 files per call).
 2. Write `.braid/<slug>.md` (lowercase hyphenated slug).
-3. Run `braid build <slug>` (compiles `.braid/<slug>.md` → `.braid/<slug>.html`, validates all blocks/diagrams/snippets, and guarantees zero-JS output — skip `--help`, `--version`, `braid validate`, and `<script` greps).
+3. Run `braid build <slug>` (validates all blocks/diagrams/snippets and guarantees zero-JS HTML — skip `--help`, `--version`, `braid validate`, and `<script` greps).
 4. Fix all reported validation errors in one edit and rebuild.
 
 ## Rules & Block Discipline
 - **Zero-echo code:** Reference repo code via `snippet` or file-backed `compare` sides (`file` + `lines`, forward slashes). Never paste repo source into Markdown fences; keep regular fences for CLI/pseudocode.
 - **Purposeful visuals:** All visual blocks (`metrics`, `chart`, `cards`, `callout`, `compare`) are optional — never add filler.
-- **Frontmatter `metrics`:** Real operational constraints only; ban vanity KPIs (LOC/file/node counts, `"0 bytes JS"`). Omit for single-module explainers unless constraints apply.
+- **Frontmatter `metrics`:** Operational constraints only; ban vanity KPIs (LOC/file/node counts, `"0 bytes JS"`). Omit for single-module explainers unless constraints apply.
 - **Block guardrails:**
   - `chart`: Quantitative runtime/domain data only (latency, cost, tokens), never LOC/file counts.
   - `cards`: Distinct conceptual contracts only, never file inventories or forced `quirk:` notes.
   - `callout`: Avoid `danger`/`warning` in Code Explainers; explain trade-offs in `compare`'s `why:` bar.
-- **Syntax, titles & numbering:** Top-level typed fences only (never inside lists). Typed YAML rejects unknown keys, invalid enums, and `&`/`*` aliases; use `>` scalars for prose so `: ` never breaks YAML. Frontmatter `title`/`subtitle` and block `title` fields are plain text (no backticks); inline Markdown works in prose bodies (`why:`, `detail:`, `summary:`, `body:`). Braid auto-numbers every `##` heading (`01`, `02`, ...) — never prefix `##` headings with `1.` or `Chapter 1:`. No raw HTML or `<script>`.
+- **Syntax, titles & numbering:** Top-level typed fences only (never inside lists). Typed YAML rejects unknown keys, invalid enums, and `&`/`*` aliases; use `>` scalars for prose with `: `. `title`/`subtitle` fields are plain text (no backticks); inline Markdown works in prose bodies (`why:`, `detail:`, `summary:`, `body:`). Braid auto-numbers `##` headings (`01`, `02`, ...) — never prefix them with `1.` or `Chapter 1:`. No raw HTML or `<script>`.
 
 ## Weave: Code Explainer
-1. **Intro (2-3 sentences):** How the module serves its goal; for single-module explainers, stay on technical mechanics.
-2. **Callers & Contract:** Who invokes it, exact inputs/outputs, and downstream consumers.
-3. **Triaged Concepts (1-3 max, if load-bearing):** `compare` for **Naive vs. Actual** *or* **Anti-Pattern vs. Idiomatic** — pick one framing, with `why:`.
-4. **Data-Transformation Journey (`##` Chapters):** Trace data flow across unnumbered `##` chapters using `snippet` (`highlight` key lines; `collapsed: true` for helpers), `steps`, `cards`, and `d2` (`<= 8-10` nodes, built-in shapes, short `\n`-wrapped labels; `direction: down` for 5+ step or branching flows, `direction: right` only for compact 3-4 column architectures — never file inventories).
+1. **Intro (2-3 sentences):** How the module serves its goal; keep single-module explainers technical.
+2. **Callers & Contract:** Who invokes it, inputs/outputs, and downstream consumers.
+3. **Triaged Concepts (1-3 max, if load-bearing):** `compare` for **Naive vs. Actual** *or* **Anti-Pattern vs. Idiomatic** — one framing, with `why:`.
+4. **Data-Transformation Journey (`##` Chapters):** Trace flow across unnumbered `##` chapters using `snippet` (`highlight` key lines; `collapsed: true` for helpers), `steps`, `cards`, and `d2` (`<= 8-10` nodes, built-in shapes & semantic classes instead of hex `style.fill`, `\n`-wrapped labels; `direction: down` for 5+ step or branching flows, `direction: right` for compact 3-4 column views).
 5. **Edge Cases & Guards:** Close with a Markdown table (`Edge Case | Where Handled | Why It Matters`).
 
 ## Block Reference
 
-Frontmatter (`accent` optional: `blue` | `violet` | `teal` | `green` | `amber` | `rose` | `orange` | `cyan`; `metrics` optional, `tone`: `neutral` | `positive` | `warning` | `danger`):
+Frontmatter (`accent`: `blue` | `violet` | `teal` | `green` | `amber` | `rose` | `orange` | `cyan`; `metrics` `tone`: `neutral` | `positive` | `warning` | `danger`):
 
 ```yaml
 title: Module Walkthrough
@@ -48,8 +48,13 @@ metrics:
     tone: neutral
 ```
 
+`d2` built-in classes: `entry`, `core`, `related`, `aux`, `store` (cylinder), `external` (dashed), `danger`, `async` (dashed edge).
+
 ```d2
 direction: right
+req.class: entry
+handler.class: core
+store.class: store
 req -> handler -> store
 ```
 

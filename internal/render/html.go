@@ -58,6 +58,7 @@ type pageView struct {
 	Subtitle             string
 	Accent               spec.AccentColor
 	StyleTag             template.HTML
+	DiagramFontStyleTag  template.HTML
 	Metrics              []metricView
 	HasChapters          bool
 	HasIntroCalloutScope bool
@@ -104,6 +105,9 @@ var (
   <meta name="color-scheme" content="light dark">
   <title>{{ .Title }}</title>
   {{ .StyleTag }}
+  {{- if .DiagramFontStyleTag }}
+  {{ .DiagramFontStyleTag }}
+  {{- end }}
 </head>
 <body>
   <div class="braid-scroll-progress"></div>
@@ -211,9 +215,10 @@ func Render(ctx context.Context, doc spec.Document, reader SnippetReader) (Resul
 	}
 
 	state := &renderState{
-		ctx:        ctx,
-		reader:     reader,
-		emittedIDs: map[string]bool{"braid-main": true},
+		ctx:          ctx,
+		reader:       reader,
+		diagramFonts: newDiagramFontRegistry(),
+		emittedIDs:   map[string]bool{"braid-main": true},
 	}
 
 	introSec, err := state.renderSection(doc.IntroNodes, "braid-callout-filter-intro")
@@ -263,6 +268,7 @@ func Render(ctx context.Context, doc spec.Document, reader SnippetReader) (Resul
 		Subtitle:             strings.TrimSpace(doc.Frontmatter.Subtitle),
 		Accent:               accent,
 		StyleTag:             embeddedStyleTag,
+		DiagramFontStyleTag:  state.diagramFonts.StyleTag(),
 		Metrics:              metrics,
 		HasChapters:          len(chapters) > 0,
 		HasIntroCalloutScope: introSec.hasCalloutScope,
@@ -293,6 +299,7 @@ type renderState struct {
 	ctx          context.Context
 	reader       SnippetReader
 	diagramNum   int
+	diagramFonts *diagramFontRegistry
 	blockCount   int
 	diagramCount int
 	snippetCount int
@@ -358,7 +365,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 		return frag, "", err
 	case *spec.DiagramBlock:
 		s.diagramNum++
-		frag, blockErrs, err := RenderDiagram(s.ctx, b, s.diagramNum)
+		frag, blockErrs, err := renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false)
 		if err != nil {
 			return "", "", err
 		}
