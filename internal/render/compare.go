@@ -1,7 +1,6 @@
 package render
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"html/template"
@@ -9,9 +8,7 @@ import (
 	"strings"
 
 	"github.com/alecthomas/chroma/v2"
-	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
 
 	"github.com/vmarin93/braid/internal/spec"
 )
@@ -204,7 +201,7 @@ func renderCompareSide(
 			Path:      displayPath,
 			LineBadge: formatLineBadge(startLine, endLine),
 			Numbered:  true,
-			//nolint:gosec // G203: Chroma escapes every source token with html.EscapeString and our PreWrapper escapes aria-label.
+			//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
 			Code: template.HTML(highlighted),
 		}, nil, nil
 	}
@@ -220,7 +217,7 @@ func renderCompareSide(
 		Title:    title,
 		Subtitle: subtitle,
 		Numbered: false,
-		//nolint:gosec // G203: Chroma escapes every source token with html.EscapeString and our PreWrapper escapes aria-label.
+		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
 		Code: template.HTML(highlighted),
 	}, nil, nil
 }
@@ -230,31 +227,18 @@ func highlightInlineCode(content, lang, ariaLabel string) (string, error) {
 	if trimmed := strings.TrimSpace(lang); trimmed != "" {
 		lexer = lexers.Get(trimmed)
 	}
-	if lexer == nil {
-		lexer = lexers.Fallback
-	}
-	lexer = chroma.Coalesce(lexer)
 
-	// Strip a single trailing newline (standard for YAML block scalars) so Chroma does not
-	// emit a blank trailing line at the bottom of inline comparison panels.
+	// Strip a single trailing newline (standard for YAML block scalars) so inline
+	// comparison panels do not emit a blank trailing line at the bottom.
 	normalized := strings.TrimSuffix(content, "\n")
 	normalized = strings.TrimSuffix(normalized, "\r")
 
-	iter, err := lexer.Tokenise(&chroma.TokeniseOptions{
-		State:    "root",
-		EnsureLF: true,
-	}, normalized)
+	highlighted, err := highlightWithLexer(normalized, lexer, codeFormatOptions{
+		ariaLabel: ariaLabel,
+		ensureLF:  true,
+	})
 	if err != nil {
-		return "", fmt.Errorf("tokenize inline code (%q): %w", lang, err)
+		return "", fmt.Errorf("highlight inline code (%q): %w", lang, err)
 	}
-
-	formatter := chromahtml.New(
-		chromahtml.WithClasses(true),
-		chromahtml.WithPreWrapper(accessiblePreWrapper{ariaLabel: ariaLabel}),
-	)
-	var buf bytes.Buffer
-	if err := formatter.Format(&buf, styles.Fallback, iter); err != nil {
-		return "", fmt.Errorf("format inline code (%q): %w", lang, err)
-	}
-	return buf.String(), nil
+	return highlighted, nil
 }

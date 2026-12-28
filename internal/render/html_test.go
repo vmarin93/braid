@@ -836,3 +836,168 @@ func TestRender_DiagramFontHoistingAcrossMultipleDiagrams(t *testing.T) {
 		t.Errorf("multi-diagram Render() is not deterministic (-first +second):\n%s", diff)
 	}
 }
+
+func TestRender_FeatureGatedCSS(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		doc          spec.Document
+		wantInHead   []string
+		absentInHead []string
+	}{
+		{
+			name: "prose-only omits unused block and syntax CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Prose Only"},
+				IntroNodes: []spec.Node{
+					&spec.MarkdownBlock{Source: "Plain paragraph with `inline` code."},
+				},
+			},
+			wantInHead: []string{".braid-prose{", ".braid-file-pill{"},
+			absentInHead: []string{
+				".braid-cards-grid{",
+				".braid-steps-list{",
+				".braid-callout{",
+				".braid-chart-ring{",
+				".braid-snippet{",
+				".braid-compare{",
+				".braid-diagram-popover",
+				"pre.chroma{",
+			},
+		},
+		{
+			name: "prose with table keeps table scrollbar fallback without syntax CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Prose Table"},
+				IntroNodes: []spec.Node{
+					&spec.MarkdownBlock{Source: "| A | B |\n| --- | --- |\n| 1 | 2 |"},
+				},
+			},
+			wantInHead:   []string{".braid-prose{", ".braid-table-wrap::-webkit-scrollbar{"},
+			absentInHead: []string{"pre.chroma{", ".braid-snippet{", ".braid-diagram-popover"},
+		},
+		{
+			name: "prose with code fence includes syntax CSS without snippet CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Prose Code"},
+				IntroNodes: []spec.Node{
+					&spec.MarkdownBlock{Source: "```go\npackage main\n```"},
+				},
+			},
+			wantInHead:   []string{".braid-prose{", "pre.chroma{"},
+			absentInHead: []string{".braid-snippet{", ".braid-compare{", ".braid-diagram-popover"},
+		},
+		{
+			name: "callout without code omits syntax CSS while keeping prose CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Plain Callout"},
+				IntroNodes: []spec.Node{
+					&spec.CalloutBlock{
+						Severity: spec.CalloutSeverityInfo,
+						Title:    "Note",
+						Body:     "Plain markdown with `inline` code.",
+					},
+				},
+			},
+			wantInHead:   []string{".braid-callout{", ".braid-prose{"},
+			absentInHead: []string{"pre.chroma{", ".braid-snippet{", ".braid-diagram-popover"},
+		},
+		{
+			name: "callout pulls prose CSS and only pulls syntax CSS when body has code block",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Callout Code"},
+				IntroNodes: []spec.Node{
+					&spec.CalloutBlock{
+						Severity: spec.CalloutSeverityWarning,
+						Title:    "Watch out",
+						Body:     "Example:\n\n```sh\nrm -rf /tmp/x\n```",
+					},
+				},
+			},
+			wantInHead:   []string{".braid-callout{", ".braid-prose{", "pre.chroma{"},
+			absentInHead: []string{".braid-diagram-popover", ".braid-chart-ring{", ".braid-snippet{"},
+		},
+		{
+			name: "cards-only keeps shared file-pill and inline-code styles without prose partial",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Cards Only"},
+				IntroNodes: []spec.Node{
+					&spec.CardsBlock{
+						Items: []spec.CardItem{{
+							Title:   "Router",
+							File:    "cmd/main.go",
+							Summary: "Dispatches `build` and `validate`.",
+						}},
+					},
+				},
+			},
+			wantInHead:   []string{".braid-cards-grid{", ".braid-file-pill{"},
+			absentInHead: []string{".braid-prose{", ".braid-diagram-popover", ".braid-chart-ring{", "pre.chroma{"},
+		},
+		{
+			name: "steps chart compare and diagram enable only their own partials",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Mixed Blocks"},
+				IntroNodes: []spec.Node{
+					&spec.StepsBlock{
+						Items: []spec.StepItem{{Title: "Step 1", Detail: "Do thing"}},
+					},
+					&spec.ChartBlock{
+						Type:  spec.ChartTypeBar,
+						Items: []spec.ChartItem{{Label: "A", Value: new(10.0)}},
+					},
+					&spec.CompareBlock{
+						Before: spec.CompareSide{Title: "Old", Lang: "go", Code: "x := 1"},
+						After:  spec.CompareSide{Title: "New", Lang: "go", Code: "x := 2"},
+					},
+					&spec.DiagramBlock{
+						BlockIndex: 1,
+						SourceLine: 1,
+						Source:     "a -> b",
+					},
+				},
+			},
+			wantInHead: []string{
+				".braid-steps-list{",
+				".braid-chart-ring{",
+				".braid-compare{",
+				".braid-diagram-popover",
+				"pre.chroma{",
+			},
+			absentInHead: []string{
+				".braid-prose{",
+				".braid-cards-grid{",
+				".braid-callout{",
+				".braid-snippet{",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			res, valErrs, err := render.Render(t.Context(), tc.doc, nil)
+			if err != nil || len(valErrs) > 0 {
+				t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+			}
+			assertValidZeroJSHTML(t, res.HTML)
+
+			head, _, ok := strings.Cut(string(res.HTML), "<body>")
+			if !ok {
+				t.Fatal("rendered HTML missing <body>")
+			}
+			for _, want := range tc.wantInHead {
+				if !strings.Contains(head, want) {
+					t.Errorf("<head> CSS missing expected rule %q", want)
+				}
+			}
+			for _, absent := range tc.absentInHead {
+				if strings.Contains(head, absent) {
+					t.Errorf("<head> CSS unexpectedly included unused selector %q", absent)
+				}
+			}
+		})
+	}
+}

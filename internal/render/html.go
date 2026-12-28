@@ -74,8 +74,6 @@ var (
 		spec.CalloutSeverityDanger,
 	}
 
-	embeddedStyleTag = buildEmbeddedStyleTag(assets.StyleCSS)
-
 	calloutFilterTmpl = template.Must(template.New("callout-filter").Parse(
 		`<fieldset class="braid-callout-filter">` +
 			`<legend class="visually-hidden">Filter callouts</legend>` +
@@ -97,98 +95,84 @@ var (
 			`</fieldset>`,
 	))
 
-	pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
-<html lang="en" data-accent="{{ .Accent }}">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
-  <title>{{ .Title }}</title>
-  {{ .StyleTag }}
-  {{- if .DiagramFontStyleTag }}
-  {{ .DiagramFontStyleTag }}
-  {{- end }}
-</head>
-<body>
-  <div class="braid-scroll-progress"></div>
-  <a class="braid-skip-link" href="#braid-main">Skip to content</a>
-  <header class="braid-hero">
-    <div class="braid-hero-inner">
-      <h1 class="braid-hero-title">{{ .Title }}</h1>
-      {{- if .Subtitle }}
-      <p class="braid-hero-subtitle">{{ .Subtitle }}</p>
-      {{- end }}
-      {{- if .Metrics }}
-      <dl class="braid-metrics">
-        {{- range .Metrics }}
-        <div class="braid-metric" data-tone="{{ .Tone }}">
-          <dt class="braid-metric-label">{{ .Label }}</dt>
-          <dd class="braid-metric-value">{{ .Value }}</dd>
-        </div>
-        {{- end }}
-      </dl>
-      {{- end }}
-    </div>
-  </header>
-  {{- if .HasChapters }}
-  <div class="braid-chapter-bar-wrap">
-    <div class="braid-chapter-bar">
-      <nav class="braid-chapter-nav" aria-label="Chapters">
-        <ol class="braid-chapter-nav-list">
-          {{- range .Chapters }}
-          <li>
-            <a class="braid-chapter-link" href="#{{ .ID }}">
-              <span class="braid-chapter-link-num" aria-hidden="true">{{ .Number }}</span>
-              <span class="braid-chapter-link-title">{{ .Title }}</span>
-            </a>
-          </li>
-          {{- end }}
-        </ol>
-      </nav>
-    </div>
-  </div>
-  {{- end }}
-  <div class="braid-shell">
-    <main id="braid-main" class="braid-main">
-      {{- if .IntroBlocks }}
-      <div class="braid-intro{{ if .HasIntroCalloutScope }} braid-callout-scope{{ end }}">
-        {{- range .IntroBlocks }}
-        {{ . }}
-        {{- end }}
-      </div>
-      {{- end }}
-      {{- range .Chapters }}
-      <section class="braid-chapter{{ if .HasCalloutScope }} braid-callout-scope{{ end }}" id="{{ .ID }}" aria-labelledby="{{ .HeadingID }}" tabindex="-1">
-        <header class="braid-chapter-header">
-          <span class="braid-chapter-eyebrow" aria-hidden="true">Chapter {{ .Number }}</span>
-          <h2 id="{{ .HeadingID }}" class="braid-chapter-title">{{ .Title }}</h2>
-        </header>
-        {{- if .Blocks }}
-        <div class="braid-chapter-body">
-          {{- range .Blocks }}
-          {{ . }}
-          {{- end }}
-        </div>
-        {{- end }}
-      </section>
-      {{- end }}
-    </main>
-  </div>
-  <footer class="braid-footer">Built with Braid &middot; Zero-JS static walkthrough</footer>
-</body>
-</html>
-`))
+	pageTmpl = template.Must(template.New("page").Parse(
+		`<!DOCTYPE html>` +
+			`<html lang="en" data-accent="{{ .Accent }}">` +
+			`<head>` +
+			`<meta charset="utf-8">` +
+			`<meta name="viewport" content="width=device-width, initial-scale=1.0">` +
+			`<meta name="color-scheme" content="light dark">` +
+			`<title>{{ .Title }}</title>` +
+			`{{ .StyleTag }}` +
+			`{{- if .DiagramFontStyleTag }}{{ .DiagramFontStyleTag }}{{- end }}` +
+			`</head>` +
+			`<body>` +
+			`<div class="braid-scroll-progress"></div>` +
+			`<a class="braid-skip-link" href="#braid-main">Skip to content</a>` +
+			`<header class="braid-hero">` +
+			`<div class="braid-hero-inner">` +
+			`<h1 class="braid-hero-title">{{ .Title }}</h1>` +
+			`{{- if .Subtitle }}<p class="braid-hero-subtitle">{{ .Subtitle }}</p>{{- end }}` +
+			`{{- if .Metrics }}` +
+			`<dl class="braid-metrics">` +
+			`{{- range .Metrics }}` +
+			`<div class="braid-metric" data-tone="{{ .Tone }}">` +
+			`<dt class="braid-metric-label">{{ .Label }}</dt>` +
+			`<dd class="braid-metric-value">{{ .Value }}</dd>` +
+			`</div>` +
+			`{{- end }}` +
+			`</dl>` +
+			`{{- end }}` +
+			`</div>` +
+			`</header>` +
+			`{{- if .HasChapters }}` +
+			`<div class="braid-chapter-bar-wrap">` +
+			`<div class="braid-chapter-bar">` +
+			`<nav class="braid-chapter-nav" aria-label="Chapters">` +
+			`<ol class="braid-chapter-nav-list">` +
+			`{{- range .Chapters }}` +
+			`<li><a class="braid-chapter-link" href="#{{ .ID }}"><span class="braid-chapter-link-num" aria-hidden="true">{{ .Number }}</span><span class="braid-chapter-link-title">{{ .Title }}</span></a></li>` +
+			`{{- end }}` +
+			`</ol>` +
+			`</nav>` +
+			`</div>` +
+			`</div>` +
+			`{{- end }}` +
+			`<div class="braid-shell">` +
+			`<main id="braid-main" class="braid-main">` +
+			`{{- if .IntroBlocks }}` +
+			`<div class="braid-intro{{ if .HasIntroCalloutScope }} braid-callout-scope{{ end }}">` +
+			`{{- range .IntroBlocks }}{{ . }}{{- end }}` +
+			`</div>` +
+			`{{- end }}` +
+			`{{- range .Chapters }}` +
+			`<section class="braid-chapter{{ if .HasCalloutScope }} braid-callout-scope{{ end }}" id="{{ .ID }}" aria-labelledby="{{ .HeadingID }}" tabindex="-1">` +
+			`<header class="braid-chapter-header">` +
+			`<span class="braid-chapter-eyebrow" aria-hidden="true">Chapter {{ .Number }}</span>` +
+			`<h2 id="{{ .HeadingID }}" class="braid-chapter-title">{{ .Title }}</h2>` +
+			`</header>` +
+			`{{- if .Blocks }}` +
+			`<div class="braid-chapter-body">{{- range .Blocks }}{{ . }}{{- end }}</div>` +
+			`{{- end }}` +
+			`</section>` +
+			`{{- end }}` +
+			`</main>` +
+			`</div>` +
+			`<footer class="braid-footer">Built with Braid &middot; Zero-JS static walkthrough</footer>` +
+			`</body>` +
+			`</html>`,
+	))
 )
 
 func buildEmbeddedStyleTag(css string) template.HTML {
 	// Guard against accidental </style> breakout in the embedded stylesheet; html/template
 	// strips full CSS rulesets when given template.CSS inside <style>, so we wrap the
-	// trusted static asset once at init time.
+	// trusted static asset directly.
 	if strings.Contains(strings.ToLower(css), "</style") {
 		panic("render: embedded style.css contains disallowed </style sequence")
 	}
 	//nolint:gosec // G203: css is a compile-time //go:embed static asset checked for </style breakout.
-	return template.HTML("<style>\n" + css + "\n</style>")
+	return template.HTML("<style>" + css + "</style>")
 }
 
 // Render compiles a validated spec.Document into a single standalone, zero-JS HTML file.
@@ -267,7 +251,7 @@ func Render(ctx context.Context, doc spec.Document, reader SnippetReader) (Resul
 		Title:                resolveDocumentTitle(doc),
 		Subtitle:             strings.TrimSpace(doc.Frontmatter.Subtitle),
 		Accent:               accent,
-		StyleTag:             embeddedStyleTag,
+		StyleTag:             buildEmbeddedStyleTag(assets.AssembleCSS(state.usedFeatures)),
 		DiagramFontStyleTag:  state.diagramFonts.StyleTag(),
 		Metrics:              metrics,
 		HasChapters:          len(chapters) > 0,
@@ -298,6 +282,7 @@ type renderedSection struct {
 type renderState struct {
 	ctx          context.Context
 	reader       SnippetReader
+	usedFeatures assets.StyleFeature
 	diagramNum   int
 	diagramFonts *diagramFontRegistry
 	blockCount   int
@@ -362,7 +347,16 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 		return "", "", errors.New("render document: node is nil")
 	case *spec.MarkdownBlock:
 		frag, err := RenderMarkdown(b)
-		return frag, "", err
+		if err != nil {
+			return "", "", err
+		}
+		if frag != "" {
+			s.usedFeatures |= assets.FeatureProse
+			if strings.Contains(string(frag), chromaPrePrefix) {
+				s.usedFeatures |= assets.FeatureSyntax
+			}
+		}
+		return frag, "", nil
 	case *spec.DiagramBlock:
 		s.diagramNum++
 		frag, blockErrs, err := renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false)
@@ -375,6 +369,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 		if len(blockErrs) == 0 {
 			s.blockCount++
 			s.diagramCount++
+			s.usedFeatures |= assets.FeatureDiagram
 			collectElementIDs(string(frag), s.emittedIDs)
 		}
 		return frag, "", nil
@@ -384,6 +379,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 			return "", "", err
 		}
 		s.blockCount++
+		s.usedFeatures |= assets.FeatureChart
 		return frag, "", nil
 	case *spec.CardsBlock:
 		frag, err := RenderCards(b)
@@ -391,6 +387,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 			return "", "", err
 		}
 		s.blockCount++
+		s.usedFeatures |= assets.FeatureCards
 		return frag, "", nil
 	case *spec.StepsBlock:
 		frag, err := RenderSteps(b)
@@ -398,6 +395,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 			return "", "", err
 		}
 		s.blockCount++
+		s.usedFeatures |= assets.FeatureSteps
 		return frag, "", nil
 	case *spec.CalloutBlock:
 		frag, err := RenderCallout(b)
@@ -405,6 +403,10 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 			return "", "", err
 		}
 		s.blockCount++
+		s.usedFeatures |= assets.FeatureCallout | assets.FeatureProse
+		if strings.Contains(string(frag), chromaPrePrefix) {
+			s.usedFeatures |= assets.FeatureSyntax
+		}
 		return frag, b.Severity, nil
 	case *spec.SnippetBlock:
 		frag, blockErrs, err := RenderSnippet(b, s.reader)
@@ -417,6 +419,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 		if len(blockErrs) == 0 {
 			s.blockCount++
 			s.snippetCount++
+			s.usedFeatures |= assets.FeatureSnippet | assets.FeatureSyntax
 		}
 		return frag, "", nil
 	case *spec.CompareBlock:
@@ -429,6 +432,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 		}
 		if len(blockErrs) == 0 {
 			s.blockCount++
+			s.usedFeatures |= assets.FeatureCompare | assets.FeatureSyntax
 			if b.Before.IsFileBacked() {
 				s.snippetCount++
 			}

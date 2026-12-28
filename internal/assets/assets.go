@@ -52,37 +52,42 @@ type cssPart struct {
 	css     string
 }
 
-var optionalCSSParts = [...]cssPart{
-	{feature: FeatureProse, css: proseCSS},
-	{feature: FeatureCards, css: cardsCSS},
-	{feature: FeatureSteps, css: stepsCSS},
-	{feature: FeatureCallout, css: calloutCSS},
-	{feature: FeatureChart, css: chartCSS},
-	{feature: FeatureSnippet, css: snippetCSS},
-	{feature: FeatureCompare, css: compareCSS},
-	{feature: FeatureDiagram, css: diagramCSS},
-	{feature: FeatureSyntax, css: syntaxCSS},
-}
+var (
+	minCoreCSS       = minifyCSS(coreCSS)
+	optionalCSSParts = [...]cssPart{
+		{feature: FeatureProse, css: minifyCSS(proseCSS)},
+		{feature: FeatureCards, css: minifyCSS(cardsCSS)},
+		{feature: FeatureSteps, css: minifyCSS(stepsCSS)},
+		{feature: FeatureCallout, css: minifyCSS(calloutCSS)},
+		{feature: FeatureChart, css: minifyCSS(chartCSS)},
+		{feature: FeatureSnippet, css: minifyCSS(snippetCSS)},
+		{feature: FeatureCompare, css: minifyCSS(compareCSS)},
+		{feature: FeatureDiagram, css: minifyCSS(diagramCSS)},
+		{feature: FeatureSyntax, css: minifyCSS(syntaxCSS)},
+	}
+)
 
 // StyleCSS is the complete embedded zero-JS Guided Narrative stylesheet assembled
 // from all built-in CSS partials.
 var StyleCSS = AssembleCSS(FeatureAll)
 
-// AssembleCSS builds a deterministic stylesheet containing the core layout/token
-// foundation plus only the requested optional feature partials.
+// AssembleCSS builds a deterministic minified stylesheet containing the core
+// layout/token foundation plus only the requested optional feature partials.
 func AssembleCSS(features StyleFeature) string {
-	var b strings.Builder
-	b.Grow(len(coreCSS))
-	b.WriteString(strings.TrimRight(coreCSS, "\n"))
-
+	totalLen := len(minCoreCSS)
 	for _, part := range optionalCSSParts {
-		if features&part.feature == 0 {
-			continue
+		if features&part.feature != 0 {
+			totalLen += len(part.css)
 		}
-		b.WriteString("\n\n")
-		b.WriteString(strings.TrimRight(part.css, "\n"))
 	}
 
-	b.WriteByte('\n')
+	var b strings.Builder
+	b.Grow(totalLen)
+	b.WriteString(minCoreCSS)
+	for _, part := range optionalCSSParts {
+		if features&part.feature != 0 {
+			b.WriteString(part.css)
+		}
+	}
 	return b.String()
 }

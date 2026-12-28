@@ -269,7 +269,7 @@ func TestRenderMarkdownProseTableAndCode(t *testing.T) {
 		`<td style="text-align:left"><code>1 * 10000</code></td>`,
 		`</table>` + "\n" + `</div>`,
 		`<pre class="chroma" role="region" aria-label="Go code block" tabindex="0"><code>`,
-		`<span class="kn">package</span>`,
+		`<span class="k">package</span>`,
 		`<pre class="chroma" role="region" aria-label="Go code block" tabindex="0"><code></code></pre>`,
 		`<pre class="chroma" role="region" aria-label="Code block" tabindex="0"><code>`,
 		`indented fallback block`,
@@ -739,7 +739,7 @@ func TestRenderNarrativeAdversarialRegressions(t *testing.T) {
 			`<th scope="col">Col A</th>`,
 			`<th scope="col">Col B</th>`,
 			`aria-label="Go code block"`,
-			`<span class="kn">package</span>`,
+			`<span class="k">package</span>`,
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("markdown CRLF/tab-fence HTML missing %q\noutput:\n%s", want, out)

@@ -1,20 +1,14 @@
 package render
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	stdhtml "html"
 	"html/template"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
-	"github.com/alecthomas/chroma/v2"
-	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
 
 	"github.com/vmarin93/braid/internal/resolver"
 	"github.com/vmarin93/braid/internal/spec"
@@ -108,7 +102,7 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 		Title:     strings.TrimSpace(block.Title),
 		Path:      displayPath,
 		LineBadge: formatLineBadge(startLine, endLine),
-		//nolint:gosec // G203: Chroma escapes every source token with html.EscapeString and our PreWrapper escapes aria-label.
+		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
 		Code: template.HTML(highlighted),
 	}
 	rendered, err := execHTML(snippetTmpl, view, fmt.Sprintf("snippet template for %q", displayPath))
@@ -119,87 +113,20 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 	return rendered, nil, nil
 }
 
-type accessiblePreWrapper struct {
-	ariaLabel string
-}
-
-func (w accessiblePreWrapper) Start(code bool, styleAttr string) string {
-	attrs := fmt.Sprintf(`%s role="region" aria-label="%s" tabindex="0"`, styleAttr, stdhtml.EscapeString(w.ariaLabel))
-	if code {
-		return fmt.Sprintf(`<pre%s><code>`, attrs)
-	}
-	return fmt.Sprintf(`<pre%s>`, attrs)
-}
-
-func (accessiblePreWrapper) End(code bool) string {
-	if code {
-		return `</code></pre>`
-	}
-	return `</pre>`
-}
-
 func highlightCode(content, filename string, startLine int, highlightLines []int, ariaLabel string) (string, error) {
-	lexer := lexers.Match(filename)
-	if lexer == nil {
-		lexer = lexers.Fallback
-	}
-	lexer = chroma.Coalesce(lexer)
-
-	// Disable EnsureLF and append a single trailing newline so Chroma's line boundaries
-	// match resolver.sliceLines 1-for-1 (preserving single/trailing blank lines and bare '\r').
-	iter, err := lexer.Tokenise(&chroma.TokeniseOptions{
-		State:    "root",
-		EnsureLF: false,
-	}, content+"\n")
+	// Disable EnsureLF and append a single trailing newline so line boundaries match
+	// resolver.sliceLines 1-for-1 (preserving single/trailing blank lines and bare '\r').
+	highlighted, err := highlightWithLexer(content+"\n", lexers.Match(filename), codeFormatOptions{
+		ariaLabel:      ariaLabel,
+		lineNumbers:    true,
+		baseLineNumber: startLine,
+		highlightLines: highlightLines,
+		ensureLF:       false,
+	})
 	if err != nil {
-		return "", fmt.Errorf("tokenize %q: %w", filename, err)
+		return "", fmt.Errorf("highlight %q: %w", filename, err)
 	}
-
-	opts := []chromahtml.Option{
-		chromahtml.WithClasses(true),
-		chromahtml.WithLineNumbers(true),
-		chromahtml.BaseLineNumber(startLine),
-		chromahtml.WithPreWrapper(accessiblePreWrapper{ariaLabel: ariaLabel}),
-	}
-	// Chroma compares HighlightLines against (BaseLineNumber + lineIndex), so file line numbers map directly.
-	if ranges := buildHighlightRanges(highlightLines); len(ranges) > 0 {
-		opts = append(opts, chromahtml.HighlightLines(ranges))
-	}
-
-	formatter := chromahtml.New(opts...)
-	var buf bytes.Buffer
-	if err := formatter.Format(&buf, styles.Fallback, iter); err != nil {
-		return "", fmt.Errorf("format %q: %w", filename, err)
-	}
-
-	return buf.String(), nil
-}
-
-func buildHighlightRanges(lines []int) [][2]int {
-	if len(lines) == 0 {
-		return nil
-	}
-
-	sorted := slices.Clone(lines)
-	slices.Sort(sorted)
-
-	ranges := make([][2]int, 0, len(sorted))
-	start := sorted[0]
-	end := sorted[0]
-	for _, line := range sorted[1:] {
-		if line <= end+1 {
-			if line > end {
-				end = line
-			}
-			continue
-		}
-		ranges = append(ranges, [2]int{start, end})
-		start = line
-		end = line
-	}
-	ranges = append(ranges, [2]int{start, end})
-
-	return ranges
+	return highlighted, nil
 }
 
 func formatLineBadge(startLine, endLine int) string {

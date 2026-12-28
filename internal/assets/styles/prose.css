@@ -52,21 +52,6 @@
     margin-block: var(--space-2);
   }
 
-  :where(.braid-prose, .braid-callout-body) :not(pre) > code,
-  .braid-card-summary code,
-  .braid-card-quirk code,
-  .braid-step-detail code,
-  .braid-compare-desc code,
-  .braid-compare-why-body code {
-    padding: 0.1rem 0.38rem;
-    border-radius: 0.3rem;
-    background-color: var(--color-accent-soft);
-    border: 1px solid color-mix(in oklab, var(--color-accent-border) 55%, var(--color-border));
-    color: var(--color-accent-hover);
-    font-size: 0.875em;
-    overflow-wrap: anywhere;
-  }
-
   .braid-task-check {
     display: inline-flex;
     align-items: center;
@@ -129,16 +114,19 @@
     background-color: color-mix(in oklab, var(--color-accent-soft) 45%, var(--color-surface));
   }
 
-  /* File path pill shared by cards and steps */
-  .braid-file-pill {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: var(--radius-sm);
-    background-color: var(--color-surface-subtle);
-    border: 1px solid var(--color-border);
-    color: var(--color-text-muted);
-    font-size: 0.75rem;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
+  @supports not (scrollbar-color: auto) {
+    .braid-table-wrap::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    .braid-table-wrap::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: var(--radius-pill);
+    }
+
+    .braid-table-wrap::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
   }
 }

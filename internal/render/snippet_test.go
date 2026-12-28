@@ -120,6 +120,9 @@ func TestRenderSnippetExpandedWithHighlights(t *testing.T) {
 		"<script",
 		"style=",
 		"onclick=",
+		`class="w"`,
+		`class="p"`,
+		`class="nx"`,
 	} {
 		if strings.Contains(strings.ToLower(out), forbidden) {
 			t.Errorf("rendered HTML unexpectedly contains %q\nfull output:\n%s", forbidden, out)
@@ -616,45 +619,4 @@ func TestRenderSnippetRuntimeErrors(t *testing.T) {
 			t.Errorf("RenderSnippet() valErrs = %v, want empty", valErrs)
 		}
 	})
-}
-
-func TestBuildHighlightRanges(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name  string
-		input []int
-		want  [][2]int
-	}{
-		{
-			name:  "empty",
-			input: nil,
-			want:  nil,
-		},
-		{
-			name:  "single",
-			input: []int{42},
-			want:  [][2]int{{42, 42}},
-		},
-		{
-			name:  "unsorted with contiguous runs and duplicates",
-			input: []int{69, 59, 61, 60, 59, 71},
-			want:  [][2]int{{59, 61}, {69, 69}, {71, 71}},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			orig := append([]int(nil), tc.input...)
-			got := buildHighlightRanges(tc.input)
-			if diff := cmp.Diff(tc.want, got); diff != "" {
-				t.Errorf("buildHighlightRanges(%v) mismatch (-want +got):\n%s", tc.input, diff)
-			}
-			if diff := cmp.Diff(orig, tc.input); diff != "" {
-				t.Errorf("buildHighlightRanges mutated input (-want +got):\n%s", diff)
-			}
-		})
-	}
 }

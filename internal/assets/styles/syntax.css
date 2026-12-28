@@ -63,76 +63,37 @@
     padding-inline-end: var(--space-4);
   }
 
-  .chroma .k,
-  .chroma .kc,
-  .chroma .kd,
-  .chroma .kn,
-  .chroma .kp,
-  .chroma .kr {
+  .chroma .k {
     color: var(--syn-kw);
     font-weight: 600;
   }
 
-  .chroma .kt,
-  .chroma .nc,
-  .chroma .nn,
-  .chroma .ne {
+  .chroma .kt {
     color: var(--syn-type);
   }
 
-  .chroma .nf,
-  .chroma .fm,
-  .chroma .nb,
-  .chroma .bp {
+  .chroma .nf {
     color: var(--syn-fn);
   }
 
-  .chroma .s,
-  .chroma .sa,
-  .chroma .sb,
-  .chroma .sc,
-  .chroma .dl,
-  .chroma .sd,
-  .chroma .s2,
-  .chroma .se,
-  .chroma .sh,
-  .chroma .si,
-  .chroma .sx,
-  .chroma .sr,
-  .chroma .s1,
-  .chroma .ss {
+  .chroma .s {
     color: var(--syn-str);
   }
 
-  .chroma .m,
-  .chroma .mb,
-  .chroma .mf,
-  .chroma .mh,
-  .chroma .mi,
-  .chroma .il,
-  .chroma .mo {
+  .chroma .m {
     color: var(--syn-num);
   }
 
-  .chroma .c,
-  .chroma .ch,
-  .chroma .cm,
-  .chroma .c1,
-  .chroma .cs,
-  .chroma .cp,
-  .chroma .cpf {
+  .chroma .c {
     color: var(--syn-comment);
     font-style: italic;
   }
 
-  .chroma .o,
-  .chroma .ow {
+  .chroma .o {
     color: var(--syn-op);
   }
 
-  .chroma .na,
-  .chroma .nt,
-  .chroma .nd {
+  .chroma .na {
     color: var(--syn-attr);
   }
 
@@ -150,20 +111,17 @@
   }
 
   @supports not (scrollbar-color: auto) {
-    pre.chroma::-webkit-scrollbar,
-    .braid-table-wrap::-webkit-scrollbar {
+    pre.chroma::-webkit-scrollbar {
       width: 10px;
       height: 10px;
     }
 
-    pre.chroma::-webkit-scrollbar-thumb,
-    .braid-table-wrap::-webkit-scrollbar-thumb {
+    pre.chroma::-webkit-scrollbar-thumb {
       background: var(--scrollbar-thumb);
       border-radius: var(--radius-pill);
     }
 
-    pre.chroma::-webkit-scrollbar-track,
-    .braid-table-wrap::-webkit-scrollbar-track {
+    pre.chroma::-webkit-scrollbar-track {
       background: var(--scrollbar-track);
     }
   }

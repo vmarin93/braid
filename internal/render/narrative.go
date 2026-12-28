@@ -8,9 +8,7 @@ import (
 	"strings"
 
 	"github.com/alecthomas/chroma/v2"
-	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -570,27 +568,21 @@ func (*proseCodeBlockRenderer) writeHighlighted(w util.BufWriter, content, lang 
 		lexer = lexers.Get(lang)
 	}
 	ariaLabel := "Code block"
-	if lexer == nil {
-		lexer = lexers.Fallback
-	} else if cfg := lexer.Config(); cfg != nil && strings.TrimSpace(cfg.Name) != "" {
-		ariaLabel = cfg.Name + " code block"
+	if lexer != nil {
+		if cfg := lexer.Config(); cfg != nil && strings.TrimSpace(cfg.Name) != "" {
+			ariaLabel = cfg.Name + " code block"
+		}
 	}
-	lexer = chroma.Coalesce(lexer)
 
-	iter, err := lexer.Tokenise(&chroma.TokeniseOptions{
-		State:    "root",
-		EnsureLF: true,
-	}, content)
+	highlighted, err := highlightWithLexer(content, lexer, codeFormatOptions{
+		ariaLabel: ariaLabel,
+		ensureLF:  true,
+	})
 	if err != nil {
-		return ast.WalkStop, fmt.Errorf("tokenize prose code block: %w", err)
+		return ast.WalkStop, fmt.Errorf("highlight prose code block: %w", err)
 	}
-
-	formatter := chromahtml.New(
-		chromahtml.WithClasses(true),
-		chromahtml.WithPreWrapper(accessiblePreWrapper{ariaLabel: ariaLabel}),
-	)
-	if err := formatter.Format(w, styles.Fallback, iter); err != nil {
-		return ast.WalkStop, fmt.Errorf("format prose code block: %w", err)
+	if _, err := w.WriteString(highlighted); err != nil {
+		return ast.WalkStop, err
 	}
 	if _, err := w.WriteString("\n"); err != nil {
 		return ast.WalkStop, err
