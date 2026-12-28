@@ -320,6 +320,36 @@ func TestHasBraidSubcommand_QuotesAndHeredocs(t *testing.T) {
 			subcmd: "build",
 			want:   true,
 		},
+		{
+			name:   "braid build --help must not count as a build",
+			cmd:    "braid build --help",
+			subcmd: "build",
+			want:   false,
+		},
+		{
+			name:   "braid build -h must not count as a build",
+			cmd:    "braid build -h",
+			subcmd: "build",
+			want:   false,
+		},
+		{
+			name:   "braid validate -help must not count as validate",
+			cmd:    "braid validate -help",
+			subcmd: "validate",
+			want:   false,
+		},
+		{
+			name:   "help probe chained with real build still counts",
+			cmd:    "braid build --help && braid build .braid/app.md",
+			subcmd: "build",
+			want:   true,
+		},
+		{
+			name:   "braid skill --help must not count as loading skill",
+			cmd:    "braid skill --help",
+			subcmd: "skill",
+			want:   false,
+		},
 	}
 
 	for _, tc := range tests {

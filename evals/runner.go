@@ -538,12 +538,28 @@ func isBraidBuildOrValidate(cmdLine string) bool {
 	return hasBraidSubcommand(cmdLine, "build") || hasBraidSubcommand(cmdLine, "validate")
 }
 
-// hasBraidSubcommand checks whether any shell command segment invokes `braid <subcmd>`,
-// respecting quotes, heredoc bodies, env assignments, and leading `env` wrappers.
+// hasBraidSubcommand checks whether any shell command segment invokes `braid <subcmd>`
+// (excluding help-only invocations such as `-h`, `--help`, or `-help`), respecting
+// quotes, heredoc bodies, env assignments, and leading `env` wrappers.
 func hasBraidSubcommand(cmdLine, subcmd string) bool {
 	for _, seg := range scanShellSegments(cmdLine) {
 		idx := skipEnvPrefix(seg)
 		if idx+1 < len(seg) && filepath.Base(seg[idx]) == "braid" && seg[idx+1] == subcmd {
+			if isHelpInvocation(seg[idx+2:]) {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func isHelpInvocation(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		if arg == "-h" || arg == "--help" || arg == "-help" {
 			return true
 		}
 	}
