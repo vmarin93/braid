@@ -6,10 +6,42 @@ import (
 )
 
 const (
+	allowedAccentColors      = "blue, violet, teal, green, amber, rose, orange, cyan"
 	allowedMetricTones       = "neutral, positive, warning, danger"
 	allowedChartTypes        = "bar, stacked-bar, donut"
 	allowedCalloutSeverities = "info, tip, warning, danger"
 )
+
+// AccentColor selects the per-document categorical hue accent in frontmatter.
+type AccentColor string
+
+const (
+	AccentColorBlue   AccentColor = "blue"
+	AccentColorViolet AccentColor = "violet"
+	AccentColorTeal   AccentColor = "teal"
+	AccentColorGreen  AccentColor = "green"
+	AccentColorAmber  AccentColor = "amber"
+	AccentColorRose   AccentColor = "rose"
+	AccentColorOrange AccentColor = "orange"
+	AccentColorCyan   AccentColor = "cyan"
+)
+
+func (a AccentColor) IsValid() bool {
+	switch a {
+	case AccentColorBlue, AccentColorViolet, AccentColorTeal, AccentColorGreen,
+		AccentColorAmber, AccentColorRose, AccentColorOrange, AccentColorCyan:
+		return true
+	}
+	return false
+}
+
+func ParseAccentColor(raw string) (AccentColor, error) {
+	accent := AccentColor(strings.TrimSpace(strings.ToLower(raw)))
+	if !accent.IsValid() {
+		return "", fmt.Errorf("invalid accent color %q (allowed: %s)", raw, allowedAccentColors)
+	}
+	return accent, nil
+}
 
 // MetricTone is the semantic visual accent for a frontmatter KPI badge.
 type MetricTone string

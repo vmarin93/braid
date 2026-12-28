@@ -28,11 +28,12 @@ type Document struct {
 	Chapters    []Chapter
 }
 
-// Frontmatter holds optional hero metadata and KPI badges parsed from leading YAML.
+// Frontmatter holds optional hero metadata, accent hue, and KPI badges parsed from leading YAML.
 type Frontmatter struct {
-	Title    string   `yaml:"title"`
-	Subtitle string   `yaml:"subtitle"`
-	Metrics  []Metric `yaml:"metrics"`
+	Title    string      `yaml:"title"`
+	Subtitle string      `yaml:"subtitle"`
+	Accent   AccentColor `yaml:"accent"`
+	Metrics  []Metric    `yaml:"metrics"`
 }
 
 // Metric is one KPI badge shown in the document hero strip.
@@ -69,7 +70,8 @@ func Slugify(raw string) string {
 	return strings.TrimRight(b.String(), "-")
 }
 
-// Validate checks every frontmatter metric and normalizes tones (defaulting empty tone to neutral).
+// Validate checks the optional accent color and every frontmatter metric, normalizing
+// accent and metric tones (defaulting empty metric tone to neutral).
 // It returns relative errors without Line or BlockIndex so the parser can attach file locations.
 func (f *Frontmatter) Validate() []ValidationError {
 	if f == nil {
@@ -77,6 +79,21 @@ func (f *Frontmatter) Validate() []ValidationError {
 	}
 
 	var errs []ValidationError
+
+	if strings.TrimSpace(string(f.Accent)) == "" {
+		f.Accent = ""
+	} else {
+		parsed, err := ParseAccentColor(string(f.Accent))
+		if err != nil {
+			errs = append(errs, ValidationError{
+				BlockType: "frontmatter",
+				Message:   fmt.Sprintf("invalid accent color %q", f.Accent),
+				Hint:      fmt.Sprintf("allowed: %s (or omit for %s)", allowedAccentColors, AccentColorBlue),
+			})
+		} else {
+			f.Accent = parsed
+		}
+	}
 
 	for i := range f.Metrics {
 		m := &f.Metrics[i]

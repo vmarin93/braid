@@ -1,0 +1,223 @@
+@layer components {
+  /* Pure-CSS charts */
+  .braid-chart {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-5);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+  }
+
+  .braid-chart-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-text);
+    letter-spacing: -0.005em;
+  }
+
+  .braid-chart-bars {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .braid-chart-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .braid-chart-row-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    font-size: 0.9rem;
+  }
+
+  .braid-chart-label {
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .braid-chart-value {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    font-weight: 650;
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .braid-chart-track {
+    block-size: 0.8rem;
+    border-radius: var(--radius-pill);
+    background-color: var(--color-surface-subtle);
+    overflow: hidden;
+  }
+
+  .braid-chart-fill {
+    block-size: 100%;
+    inline-size: var(--pct, 0%);
+    border-radius: var(--radius-pill);
+    background-color: var(--series-color, var(--braid-chart-1));
+  }
+
+  .braid-chart-fill[data-nonzero="true"] {
+    min-inline-size: 4px;
+  }
+
+  .braid-chart-note {
+    font-size: 0.8125rem;
+    color: var(--color-text-muted);
+  }
+
+  .braid-chart-stack {
+    display: flex;
+    gap: 2px;
+    block-size: 1.55rem;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    overflow: hidden;
+  }
+
+  .braid-chart-stack[data-empty="true"] {
+    border-style: dashed;
+  }
+
+  .braid-chart-segment {
+    flex: var(--weight, 1) 1 0%;
+    min-inline-size: 4px;
+    border-radius: 2px;
+    background-color: var(--series-color, var(--braid-chart-1));
+  }
+
+  .braid-chart-donut-layout {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: center;
+  }
+
+  @media (max-width: 34rem) {
+    .braid-chart-donut-layout {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+    }
+  }
+
+  .braid-chart-ring {
+    position: relative;
+    inline-size: 11rem;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+  }
+
+  .braid-chart-ring-graphic {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--donut-gradient, var(--color-surface-subtle));
+  }
+
+  .braid-chart-ring[data-empty="true"] .braid-chart-ring-graphic {
+    border: 2px dashed var(--color-border-strong);
+  }
+
+  .braid-chart-ring-center {
+    position: relative;
+    z-index: 1;
+    inline-size: 64%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background-color: var(--color-surface);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-2);
+    text-align: center;
+  }
+
+  .braid-chart-total-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+  }
+
+  .braid-chart-total-value {
+    max-inline-size: 100%;
+    font-family: var(--font-mono);
+    font-size: 0.95rem;
+    font-weight: 750;
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .braid-chart-legend {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    inline-size: 100%;
+  }
+
+  .braid-chart-legend-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.35rem var(--space-2);
+    font-size: 0.875rem;
+  }
+
+  .braid-chart-swatch {
+    flex: 0 0 auto;
+    inline-size: 0.75rem;
+    block-size: 0.75rem;
+    align-self: center;
+    border-radius: 2px;
+    background-color: var(--series-color, var(--braid-chart-1));
+  }
+
+  .braid-chart-share {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .braid-chart-legend-item .braid-chart-note {
+    flex-basis: 100%;
+    padding-inline-start: 1.25rem;
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-chart {
+      border: 1px solid CanvasText;
+    }
+
+    .braid-chart-swatch,
+    .braid-chart-fill,
+    .braid-chart-segment,
+    .braid-chart-ring-graphic {
+      forced-color-adjust: none;
+      border: 1px solid CanvasText;
+    }
+  }
+
+  @media print {
+    .braid-chart {
+      box-shadow: none;
+      break-inside: avoid;
+    }
+  }
+}

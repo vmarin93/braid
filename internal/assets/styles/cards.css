@@ -1,0 +1,149 @@
+@layer components {
+  /* Concept cards grid with categorical OKLCH top accent stripes */
+  .braid-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .braid-cards-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-text);
+    letter-spacing: -0.005em;
+  }
+
+  .braid-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(18.5rem, 100%), 1fr));
+    gap: var(--space-4);
+  }
+
+  .braid-card {
+    --card-accent: var(--color-accent);
+    --card-soft: var(--color-accent-soft);
+    --card-border: var(--color-accent-border);
+    --card-strong: var(--color-accent-hover);
+
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-5);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-block-start: 3px solid var(--card-accent);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+  }
+
+  .braid-card:nth-child(6n + 2) {
+    --card-accent: var(--hue-teal);
+    --card-soft: var(--hue-teal-soft);
+    --card-border: var(--hue-teal-border);
+    --card-strong: var(--hue-teal-strong);
+  }
+
+  .braid-card:nth-child(6n + 3) {
+    --card-accent: var(--hue-violet);
+    --card-soft: var(--hue-violet-soft);
+    --card-border: var(--hue-violet-border);
+    --card-strong: var(--hue-violet-strong);
+  }
+
+  .braid-card:nth-child(6n + 4) {
+    --card-accent: var(--hue-amber);
+    --card-soft: var(--hue-amber-soft);
+    --card-border: var(--hue-amber-border);
+    --card-strong: var(--hue-amber-strong);
+  }
+
+  .braid-card:nth-child(6n + 5) {
+    --card-accent: var(--hue-rose);
+    --card-soft: var(--hue-rose-soft);
+    --card-border: var(--hue-rose-border);
+    --card-strong: var(--hue-rose-strong);
+  }
+
+  .braid-card:nth-child(6n + 6) {
+    --card-accent: var(--hue-cyan);
+    --card-soft: var(--hue-cyan-soft);
+    --card-border: var(--hue-cyan-border);
+    --card-strong: var(--hue-cyan-strong);
+  }
+
+  .braid-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .braid-card-title {
+    font-size: 1.02rem;
+    font-weight: 750;
+    color: var(--color-text);
+    overflow-wrap: break-word;
+  }
+
+  .braid-card-summary {
+    font-size: 0.925rem;
+    line-height: 1.55;
+    color: var(--color-text);
+    overflow-wrap: break-word;
+  }
+
+  .braid-card-quirk {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background-color: var(--tone-warning-bg);
+    border: 1px solid var(--tone-warning-border);
+    color: var(--tone-warning-text);
+    font-size: 0.85rem;
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  .braid-card-quirk-label {
+    display: inline-block;
+    margin-inline-end: 0.25rem;
+    font-size: 0.72rem;
+    font-weight: 750;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .braid-card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-block-start: auto;
+  }
+
+  .braid-tag {
+    padding: 0.12rem 0.55rem;
+    border-radius: var(--radius-pill);
+    background-color: var(--card-soft);
+    border: 1px solid var(--card-border);
+    color: var(--card-strong);
+    font-size: 0.74rem;
+    font-weight: 650;
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-card {
+      border: 1px solid CanvasText;
+      border-block-start-width: 3px;
+    }
+  }
+
+  @media print {
+    .braid-card {
+      box-shadow: none;
+      break-inside: avoid;
+    }
+  }
+}

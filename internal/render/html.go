@@ -56,6 +56,7 @@ type chapterView struct {
 type pageView struct {
 	Title                string
 	Subtitle             string
+	Accent               spec.AccentColor
 	StyleTag             template.HTML
 	Metrics              []metricView
 	HasChapters          bool
@@ -96,7 +97,7 @@ var (
 	))
 
 	pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-accent="{{ .Accent }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -105,6 +106,7 @@ var (
   {{ .StyleTag }}
 </head>
 <body>
+  <div class="braid-scroll-progress"></div>
   <a class="braid-skip-link" href="#braid-main">Skip to content</a>
   <header class="braid-hero">
     <div class="braid-hero-inner">
@@ -124,24 +126,25 @@ var (
       {{- end }}
     </div>
   </header>
-  <div class="braid-shell{{ if not .HasChapters }} braid-shell-single{{ end }}">
-    {{- if .HasChapters }}
-    <aside class="braid-sidebar">
-      <nav class="braid-toc" aria-label="Chapters">
-        <p class="braid-toc-label">Chapters</p>
-        <ol class="braid-toc-list">
+  {{- if .HasChapters }}
+  <div class="braid-chapter-bar-wrap">
+    <div class="braid-chapter-bar">
+      <nav class="braid-chapter-nav" aria-label="Chapters">
+        <ol class="braid-chapter-nav-list">
           {{- range .Chapters }}
           <li>
-            <a class="braid-toc-link" href="#{{ .ID }}">
-              <span class="braid-toc-num" aria-hidden="true">{{ .Number }}</span>
-              <span class="braid-toc-title">{{ .Title }}</span>
+            <a class="braid-chapter-link" href="#{{ .ID }}">
+              <span class="braid-chapter-link-num" aria-hidden="true">{{ .Number }}</span>
+              <span class="braid-chapter-link-title">{{ .Title }}</span>
             </a>
           </li>
           {{- end }}
         </ol>
       </nav>
-    </aside>
-    {{- end }}
+    </div>
+  </div>
+  {{- end }}
+  <div class="braid-shell">
     <main id="braid-main" class="braid-main">
       {{- if .IntroBlocks }}
       <div class="braid-intro{{ if .HasIntroCalloutScope }} braid-callout-scope{{ end }}">
@@ -151,9 +154,9 @@ var (
       </div>
       {{- end }}
       {{- range .Chapters }}
-      <section class="braid-chapter{{ if .HasCalloutScope }} braid-callout-scope{{ end }}" id="{{ .ID }}" aria-labelledby="{{ .HeadingID }}">
+      <section class="braid-chapter{{ if .HasCalloutScope }} braid-callout-scope{{ end }}" id="{{ .ID }}" aria-labelledby="{{ .HeadingID }}" tabindex="-1">
         <header class="braid-chapter-header">
-          <span class="braid-chapter-num" aria-hidden="true">{{ .Number }}</span>
+          <span class="braid-chapter-eyebrow" aria-hidden="true">Chapter {{ .Number }}</span>
           <h2 id="{{ .HeadingID }}" class="braid-chapter-title">{{ .Title }}</h2>
         </header>
         {{- if .Blocks }}
@@ -195,6 +198,11 @@ func Render(ctx context.Context, doc spec.Document, reader SnippetReader) (Resul
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, nil, fmt.Errorf("render document: %w", err)
+	}
+
+	accent, err := resolveAccentColor(doc.Frontmatter.Accent)
+	if err != nil {
+		return Result{}, nil, err
 	}
 
 	metrics, err := buildMetricViews(doc.Frontmatter.Metrics)
@@ -253,6 +261,7 @@ func Render(ctx context.Context, doc spec.Document, reader SnippetReader) (Resul
 	view := pageView{
 		Title:                resolveDocumentTitle(doc),
 		Subtitle:             strings.TrimSpace(doc.Frontmatter.Subtitle),
+		Accent:               accent,
 		StyleTag:             embeddedStyleTag,
 		Metrics:              metrics,
 		HasChapters:          len(chapters) > 0,
@@ -424,6 +433,16 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 	default:
 		return "", "", fmt.Errorf("render document: unsupported node type %T", node)
 	}
+}
+
+func resolveAccentColor(raw spec.AccentColor) (spec.AccentColor, error) {
+	if strings.TrimSpace(string(raw)) == "" {
+		return spec.AccentColorBlue, nil
+	}
+	if !raw.IsValid() {
+		return "", fmt.Errorf("render document: unsupported accent color %q", raw)
+	}
+	return raw, nil
 }
 
 func resolveDocumentTitle(doc spec.Document) string {

@@ -67,14 +67,31 @@ func TestNilReceivers(t *testing.T) {
 
 func TestFrontmatterValidate(t *testing.T) {
 	tests := []struct {
-		name      string
-		fm        spec.Frontmatter
-		wantTones []spec.MetricTone
-		wantErrs  []spec.ValidationError
+		name       string
+		fm         spec.Frontmatter
+		wantAccent spec.AccentColor
+		wantTones  []spec.MetricTone
+		wantErrs   []spec.ValidationError
 	}{
 		{
 			name: "empty frontmatter is valid",
 			fm:   spec.Frontmatter{},
+		},
+		{
+			name: "normalizes valid accent and defaults whitespace accent to empty",
+			fm: spec.Frontmatter{
+				Title:  "Forest Guide",
+				Accent: "  GREEN \t",
+			},
+			wantAccent: spec.AccentColorGreen,
+		},
+		{
+			name: "whitespace accent clears to empty",
+			fm: spec.Frontmatter{
+				Title:  "Default Accent",
+				Accent: "   ",
+			},
+			wantAccent: "",
 		},
 		{
 			name: "defaults empty or whitespace tone to neutral and normalizes case",
@@ -89,15 +106,22 @@ func TestFrontmatterValidate(t *testing.T) {
 			wantTones: []spec.MetricTone{spec.MetricToneNeutral, spec.MetricToneNeutral, spec.MetricToneWarning},
 		},
 		{
-			name: "collects all errors across multiple metrics in one pass",
+			name: "collects all errors across invalid accent and multiple metrics in one pass",
 			fm: spec.Frontmatter{
+				Accent: "magenta",
 				Metrics: []spec.Metric{
 					{Label: "Concurrency", Value: "Unsafe", Tone: spec.MetricToneDanger},
 					{Label: " ", Value: "", Tone: "loud"},
 				},
 			},
-			wantTones: []spec.MetricTone{spec.MetricToneDanger, "loud"},
+			wantAccent: "magenta",
+			wantTones:  []spec.MetricTone{spec.MetricToneDanger, "loud"},
 			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "frontmatter",
+					Message:   `invalid accent color "magenta"`,
+					Hint:      "allowed: blue, violet, teal, green, amber, rose, orange, cyan (or omit for blue)",
+				},
 				{
 					BlockType: "frontmatter",
 					Message:   "metric #2: label is required",
@@ -125,6 +149,9 @@ func TestFrontmatterValidate(t *testing.T) {
 			gotErrs := fm.Validate()
 			if diff := cmp.Diff(tc.wantErrs, gotErrs); diff != "" {
 				t.Errorf("Frontmatter.Validate() mismatch (-want +got):\n%s", diff)
+			}
+			if fm.Accent != tc.wantAccent {
+				t.Errorf("normalized Accent = %q, want %q", fm.Accent, tc.wantAccent)
 			}
 
 			if len(tc.wantTones) > 0 {

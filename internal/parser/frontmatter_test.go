@@ -49,11 +49,12 @@ func TestSplitFrontmatterValid(t *testing.T) {
 			},
 		},
 		{
-			name: "full frontmatter with normalized metric tones",
+			name: "full frontmatter with normalized accent and metric tones",
 			src: []byte(strings.Join([]string{
 				"---",
 				"title: Invoice Guide",
 				"subtitle: Cent-exact billing",
+				"accent: GREEN",
 				"metrics:",
 				"  - label: Size",
 				"    value: 81 LOC",
@@ -68,13 +69,14 @@ func TestSplitFrontmatterValid(t *testing.T) {
 				Frontmatter: spec.Frontmatter{
 					Title:    "Invoice Guide",
 					Subtitle: "Cent-exact billing",
+					Accent:   spec.AccentColorGreen,
 					Metrics: []spec.Metric{
 						{Label: "Size", Value: "81 LOC", Tone: spec.MetricToneNeutral},
 						{Label: "Speed", Value: "Fast", Tone: spec.MetricTonePositive},
 					},
 				},
 				Body:          []byte("\n## Overview"),
-				BodyStartLine: 11,
+				BodyStartLine: 12,
 			},
 		},
 		{
@@ -216,13 +218,13 @@ func TestSplitFrontmatterErrors(t *testing.T) {
 					BlockType: "frontmatter",
 					Line:      2,
 					Message:   "field titel not found in type spec.Frontmatter",
-					Hint:      "allowed frontmatter fields: title, subtitle, metrics (metric fields: label, value, tone)",
+					Hint:      "allowed frontmatter fields: title, subtitle, accent, metrics (metric fields: label, value, tone)",
 				},
 				{
 					BlockType: "frontmatter",
 					Line:      4,
 					Message:   "field author not found in type spec.Frontmatter",
-					Hint:      "allowed frontmatter fields: title, subtitle, metrics (metric fields: label, value, tone)",
+					Hint:      "allowed frontmatter fields: title, subtitle, accent, metrics (metric fields: label, value, tone)",
 				},
 			},
 		},

@@ -84,9 +84,13 @@ func TestRender_EndToEndSampleExplainer(t *testing.T) {
 
 	for _, want := range []string{
 		"<!DOCTYPE html>",
+		`<html lang="en" data-accent="blue">`,
 		`<meta name="color-scheme" content="light dark">`,
 		`<title>Invoice Calculator Walkthrough</title>`,
+		`<div class="braid-scroll-progress"></div>`,
 		`<h1 class="braid-hero-title">Invoice Calculator Walkthrough</h1>`,
+		`<nav class="braid-chapter-nav" aria-label="Chapters">`,
+		`<span class="braid-chapter-eyebrow" aria-hidden="true">Chapter 01</span>`,
 		`data-tone="positive"`,
 		`data-tone="warning"`,
 		`data-tone="danger"`,
@@ -95,6 +99,7 @@ func TestRender_EndToEndSampleExplainer(t *testing.T) {
 		`href="#rounding-concurrency-quirks"`,
 		`<fieldset class="braid-callout-filter">`,
 		`class="braid-chapter braid-callout-scope" id="rounding-concurrency-quirks"`,
+		`tabindex="-1"`,
 		`data-filter="all"`,
 		`data-filter="info"`,
 		`data-filter="warning"`,
@@ -288,22 +293,23 @@ func TestRender_FallbacksAndDefaults(t *testing.T) {
 
 		assertValidZeroJSHTML(t, res.HTML)
 		out := string(res.HTML)
+		if !strings.Contains(out, `<html lang="en" data-accent="blue">`) {
+			t.Errorf("expected default blue accent attribute on <html>")
+		}
 		if !strings.Contains(out, `<title>Walkthrough</title>`) {
 			t.Errorf("expected default title fallback")
 		}
-		if !strings.Contains(out, `class="braid-shell braid-shell-single"`) {
-			t.Errorf("expected single-column shell when no chapters exist")
-		}
-		if strings.Contains(out, `<aside class="braid-sidebar">`) {
-			t.Errorf("expected sidebar TOC to be omitted when no chapters exist")
+		if strings.Contains(out, `<nav class="braid-chapter-nav"`) {
+			t.Errorf("expected chapter nav bar to be omitted when no chapters exist")
 		}
 	})
 
-	t.Run("missing frontmatter title falls back to first chapter title and empty metric tone defaults to neutral", func(t *testing.T) {
+	t.Run("explicit accent emits data-accent and missing title falls back to first chapter", func(t *testing.T) {
 		t.Parallel()
 
 		doc := spec.Document{
 			Frontmatter: spec.Frontmatter{
+				Accent:  spec.AccentColorGreen,
 				Metrics: []spec.Metric{{Label: "Packages", Value: "5"}},
 			},
 			Chapters: []spec.Chapter{
@@ -323,14 +329,20 @@ func TestRender_FallbacksAndDefaults(t *testing.T) {
 
 		assertValidZeroJSHTML(t, res.HTML)
 		out := string(res.HTML)
+		if !strings.Contains(out, `<html lang="en" data-accent="green">`) {
+			t.Errorf("expected data-accent=green on <html>")
+		}
 		if !strings.Contains(out, `<title>Pipeline Overview</title>`) {
 			t.Errorf("expected first chapter title fallback in <title>")
 		}
 		if !strings.Contains(out, `data-tone="neutral"`) {
 			t.Errorf("expected empty metric tone to default to neutral")
 		}
-		if !strings.Contains(out, `<aside class="braid-sidebar">`) {
-			t.Errorf("expected sidebar TOC when chapters exist")
+		if !strings.Contains(out, `<nav class="braid-chapter-nav" aria-label="Chapters">`) {
+			t.Errorf("expected top chapter nav bar when chapters exist")
+		}
+		if !strings.Contains(out, `<span class="braid-chapter-eyebrow" aria-hidden="true">Chapter 01</span>`) {
+			t.Errorf("expected styled chapter eyebrow pill")
 		}
 	})
 }
@@ -502,6 +514,19 @@ func TestRender_RuntimeErrors(t *testing.T) {
 		_, _, err := render.Render(ctx, spec.Document{}, nil)
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+	})
+
+	t.Run("invalid accent color", func(t *testing.T) {
+		t.Parallel()
+		doc := spec.Document{
+			Frontmatter: spec.Frontmatter{
+				Accent: spec.AccentColor("magenta"),
+			},
+		}
+		_, _, err := render.Render(t.Context(), doc, nil)
+		if err == nil {
+			t.Fatal("expected error for invalid accent color")
 		}
 	})
 

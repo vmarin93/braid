@@ -61,7 +61,7 @@ func SplitFrontmatter(src []byte) (FrontmatterResult, []spec.ValidationError) {
 	decodeErrs := decodeStrictYAML(yamlBytes, &fm, yamlDecodeSpec{
 		blockType: "frontmatter",
 		openLine:  1,
-		fieldHint: "allowed frontmatter fields: title, subtitle, metrics (metric fields: label, value, tone)",
+		fieldHint: "allowed frontmatter fields: title, subtitle, accent, metrics (metric fields: label, value, tone)",
 	})
 	if len(decodeErrs) > 0 {
 		return res, decodeErrs

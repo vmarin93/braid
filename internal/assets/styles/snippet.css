@@ -1,0 +1,139 @@
+@layer components {
+  /* Code snippets & collapsible <details> */
+  .braid-snippet {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  .braid-snippet-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background-color: var(--color-surface-subtle);
+    border-block-end: 1px solid var(--color-border);
+    font-size: 0.85rem;
+  }
+
+  .braid-snippet-title {
+    font-weight: 650;
+    color: var(--color-text);
+    min-inline-size: 0;
+    overflow-wrap: break-word;
+  }
+
+  .braid-snippet-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
+
+  .braid-snippet-path {
+    font-size: 0.78rem;
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .braid-snippet-lines {
+    padding: 0.1rem 0.45rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Grid layout keeps the disclosure chevron anchored beside the title even when wrapping */
+  details.braid-snippet-collapsible > summary.braid-snippet-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    list-style: none;
+    cursor: pointer;
+    border-block-end: 0;
+  }
+
+  details.braid-snippet-collapsible > summary.braid-snippet-header .braid-snippet-meta {
+    margin-inline-start: 0;
+  }
+
+  @media (max-width: 40rem) {
+    details.braid-snippet-collapsible > summary.braid-snippet-header {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    details.braid-snippet-collapsible > summary.braid-snippet-header .braid-snippet-meta {
+      grid-column: 2;
+    }
+  }
+
+  details.braid-snippet-collapsible[open] > summary.braid-snippet-header {
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  details.braid-snippet-collapsible > summary.braid-snippet-header::-webkit-details-marker {
+    display: none;
+  }
+
+  /* Custom rotated chevron placed directly before the label for vertical scanning */
+  details.braid-snippet-collapsible > summary.braid-snippet-header::before {
+    content: "";
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border-inline-end: 2px solid currentColor;
+    border-block-end: 2px solid currentColor;
+    rotate: -45deg;
+    color: var(--color-text-muted);
+  }
+
+  details.braid-snippet-collapsible[open] > summary.braid-snippet-header::before {
+    rotate: 45deg;
+  }
+
+  details.braid-snippet-collapsible::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  details.braid-snippet-collapsible:not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    details.braid-snippet-collapsible > summary.braid-snippet-header::before {
+      transition: rotate 0.2s ease;
+    }
+
+    details.braid-snippet-collapsible::details-content {
+      transition-property: block-size, content-visibility;
+      transition-duration: 0.25s;
+      transition-timing-function: ease-in-out;
+      transition-behavior: allow-discrete;
+    }
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-snippet {
+      border: 1px solid CanvasText;
+    }
+  }
+
+  @media print {
+    .braid-snippet {
+      box-shadow: none;
+    }
+  }
+}

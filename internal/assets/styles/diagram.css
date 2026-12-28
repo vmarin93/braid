@@ -1,0 +1,195 @@
+@layer components {
+  /* D2 diagrams & zero-JS popover zoom lightbox */
+  .braid-diagram {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  .braid-diagram-toolbar {
+    display: flex;
+    align-items: safe center;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    background-color: var(--color-surface-subtle);
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .braid-diagram-hint {
+    margin-inline-end: auto;
+    font-size: 0.78rem;
+    color: var(--color-text-muted);
+  }
+
+  .braid-diagram-zoom-btn,
+  .braid-diagram-close-btn {
+    padding: 0.3rem 0.75rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .braid-diagram-zoom-btn:hover,
+  .braid-diagram-close-btn:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  .braid-diagram-canvas {
+    padding: var(--space-4);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .braid-diagram-canvas > svg {
+    display: block;
+    max-inline-size: 100%;
+    block-size: auto;
+    margin-inline: auto;
+  }
+
+  /* Wide ribbon diagrams keep native legible text size with keyboard-accessible horizontal scroll */
+  .braid-diagram-wide .braid-diagram-canvas {
+    scrollbar-gutter: stable;
+  }
+
+  .braid-diagram-wide .braid-diagram-canvas > svg {
+    max-inline-size: none;
+    inline-size: auto;
+    margin-inline: 0;
+  }
+
+  /* Closed popover state: never set display: flex here so UA display: none stays intact */
+  dialog.braid-diagram-popover {
+    opacity: 0;
+    margin: auto;
+    padding: 0;
+    inline-size: min(94vw, 84rem);
+    max-inline-size: none;
+    max-block-size: 92dvh;
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.35);
+    overflow: hidden;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.24s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transform: scale(0.96);
+    }
+  }
+
+  dialog.braid-diagram-popover:popover-open {
+    display: flex;
+    flex-direction: column;
+    opacity: 1;
+
+    @starting-style {
+      opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transform: scale(1);
+
+      @starting-style {
+        transform: scale(0.96);
+      }
+    }
+  }
+
+  dialog.braid-diagram-popover::backdrop {
+    background-color: rgb(0 0 0 / 0);
+    transition-property: background-color, display, overlay;
+    transition-duration: 0.24s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  dialog.braid-diagram-popover:popover-open::backdrop {
+    background-color: rgb(10 15 28 / 0.65);
+
+    @starting-style {
+      background-color: rgb(0 0 0 / 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    dialog.braid-diagram-popover,
+    dialog.braid-diagram-popover::backdrop {
+      transition-duration: 0.1s;
+    }
+  }
+
+  .braid-diagram-popover-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background-color: var(--color-surface-subtle);
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .braid-diagram-popover-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  .braid-diagram-popover-canvas {
+    flex: 1 1 auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-6);
+    display: grid;
+    place-items: safe center;
+  }
+
+  /* Outer zoom SVG is viewBox-only (Scale: -1, Center: true); cap height so portrait diagrams fit */
+  .braid-diagram-popover-canvas > svg {
+    display: block;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: calc(92dvh - 6rem);
+    block-size: auto;
+  }
+
+  .braid-diagram-wide .braid-diagram-popover-canvas > svg {
+    inline-size: auto;
+    max-inline-size: none;
+    max-block-size: none;
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-diagram {
+      border: 1px solid CanvasText;
+    }
+  }
+
+  @media print {
+    .braid-diagram-toolbar,
+    dialog.braid-diagram-popover {
+      display: none;
+    }
+
+    .braid-diagram {
+      box-shadow: none;
+      break-inside: avoid;
+    }
+  }
+}

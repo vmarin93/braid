@@ -1,0 +1,109 @@
+@layer components {
+  /* Execution steps timeline */
+  .braid-steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-5);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+  }
+
+  .braid-steps-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-text);
+    letter-spacing: -0.005em;
+  }
+
+  .braid-steps-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .braid-step {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2.15rem minmax(0, 1fr);
+    gap: var(--space-3);
+    padding-block-end: var(--space-5);
+  }
+
+  .braid-step:last-child {
+    padding-block-end: 0;
+  }
+
+  .braid-step:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 2.15rem;
+    inset-block-end: 0.25rem;
+    inset-inline-start: 1.04rem;
+    inline-size: 2px;
+    background-color: color-mix(in oklab, var(--color-accent-border) 55%, var(--color-border));
+  }
+
+  .braid-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2.15rem;
+    block-size: 2.15rem;
+    border-radius: var(--radius-pill);
+    background-color: var(--color-accent-soft);
+    border: 1px solid var(--color-accent-border);
+    color: var(--color-accent-hover);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .braid-step-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-block-start: 0.2rem;
+    min-inline-size: 0;
+  }
+
+  .braid-step-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .braid-step-title {
+    font-weight: 700;
+    color: var(--color-text);
+    overflow-wrap: break-word;
+  }
+
+  .braid-step-detail {
+    font-size: 0.925rem;
+    line-height: 1.55;
+    color: var(--color-text-muted);
+    overflow-wrap: break-word;
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-steps {
+      border: 1px solid CanvasText;
+    }
+  }
+
+  @media print {
+    .braid-steps {
+      box-shadow: none;
+    }
+
+    .braid-step {
+      break-inside: avoid;
+    }
+  }
+}

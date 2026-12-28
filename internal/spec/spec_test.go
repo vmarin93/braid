@@ -10,6 +10,52 @@ import (
 	"github.com/vmarin93/braid/internal/spec"
 )
 
+func TestParseAccentColor(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      string
+		want     spec.AccentColor
+		wantErr  bool
+		wantHint string
+	}{
+		{name: "blue", raw: "blue", want: spec.AccentColorBlue},
+		{name: "violet", raw: "violet", want: spec.AccentColorViolet},
+		{name: "teal", raw: "teal", want: spec.AccentColorTeal},
+		{name: "green", raw: "green", want: spec.AccentColorGreen},
+		{name: "amber", raw: "amber", want: spec.AccentColorAmber},
+		{name: "rose", raw: "rose", want: spec.AccentColorRose},
+		{name: "orange", raw: "orange", want: spec.AccentColorOrange},
+		{name: "cyan", raw: "cyan", want: spec.AccentColorCyan},
+		{name: "trims whitespace and normalizes case", raw: "  Teal \t", want: spec.AccentColorTeal},
+		{name: "empty is invalid", raw: "", wantErr: true, wantHint: "blue, violet, teal, green, amber, rose, orange, cyan"},
+		{name: "unknown color is invalid", raw: "magenta", wantErr: true, wantHint: "blue, violet, teal, green, amber, rose, orange, cyan"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := spec.ParseAccentColor(tc.raw)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("ParseAccentColor(%q) error = nil, want error", tc.raw)
+				}
+				if got != "" {
+					t.Errorf("ParseAccentColor(%q) = %q, want empty on error", tc.raw, got)
+				}
+				if !strings.Contains(err.Error(), tc.wantHint) {
+					t.Errorf("ParseAccentColor(%q) error = %q, want hint containing %q", tc.raw, err.Error(), tc.wantHint)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseAccentColor(%q) unexpected error: %v", tc.raw, err)
+			}
+			if got != tc.want {
+				t.Errorf("ParseAccentColor(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestParseMetricTone(t *testing.T) {
 	tests := []struct {
 		name     string

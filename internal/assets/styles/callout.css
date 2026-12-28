@@ -1,0 +1,213 @@
+@layer components {
+  /* Callout severity filter bar (:has() scoped per section via .braid-callout-scope) */
+  .braid-callout-filter {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+  }
+
+  .braid-callout-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .braid-callout-filter-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-text-muted);
+  }
+
+  .braid-callout-filter-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .braid-filter-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.25rem 0.7rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background-color: var(--color-surface-subtle);
+    color: var(--color-text);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .braid-filter-pill:hover {
+    border-color: var(--color-border-strong);
+  }
+
+  .braid-filter-pill:has(:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .braid-filter-pill:has(:checked) {
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .braid-filter-pill[data-severity="info"]:has(:checked) {
+    background-color: var(--tone-info-solid);
+    border-color: var(--tone-info-solid);
+    color: var(--tone-info-on-solid);
+  }
+
+  .braid-filter-pill[data-severity="tip"]:has(:checked) {
+    background-color: var(--tone-positive-solid);
+    border-color: var(--tone-positive-solid);
+    color: var(--tone-positive-on-solid);
+  }
+
+  .braid-filter-pill[data-severity="warning"]:has(:checked) {
+    background-color: var(--tone-warning-solid);
+    border-color: var(--tone-warning-solid);
+    color: var(--tone-warning-on-solid);
+  }
+
+  .braid-filter-pill[data-severity="danger"]:has(:checked) {
+    background-color: var(--tone-danger-solid);
+    border-color: var(--tone-danger-solid);
+    color: var(--tone-danger-on-solid);
+  }
+
+  .braid-filter-count {
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .braid-filter-pill:not(:has(:checked)) .braid-filter-count {
+    color: var(--color-text-muted);
+  }
+
+  .braid-callout-scope:has(input[data-filter="info"]:checked) .braid-callout:not([data-severity="info"]),
+  .braid-callout-scope:has(input[data-filter="tip"]:checked) .braid-callout:not([data-severity="tip"]),
+  .braid-callout-scope:has(input[data-filter="warning"]:checked) .braid-callout:not([data-severity="warning"]),
+  .braid-callout-scope:has(input[data-filter="danger"]:checked) .braid-callout:not([data-severity="danger"]) {
+    display: none;
+  }
+
+  @supports not selector(:has(*)) {
+    .braid-callout-filter {
+      display: none;
+    }
+  }
+
+  /* Callouts (default tone = info) */
+  .braid-callout {
+    --callout-bg: var(--tone-info-bg);
+    --callout-border: var(--tone-info-border);
+    --callout-text: var(--tone-info-text);
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4) var(--space-5);
+    background-color: var(--callout-bg);
+    border: 1px solid var(--color-border);
+    border-inline-start: 4px solid var(--callout-border);
+    border-radius: var(--radius-md);
+  }
+
+  .braid-callout-tip {
+    --callout-bg: var(--tone-positive-bg);
+    --callout-border: var(--tone-positive-border);
+    --callout-text: var(--tone-positive-text);
+  }
+
+  .braid-callout-warning {
+    --callout-bg: var(--tone-warning-bg);
+    --callout-border: var(--tone-warning-border);
+    --callout-text: var(--tone-warning-text);
+  }
+
+  .braid-callout-danger {
+    --callout-bg: var(--tone-danger-bg);
+    --callout-border: var(--tone-danger-border);
+    --callout-text: var(--tone-danger-text);
+  }
+
+  .braid-callout-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .braid-callout-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1rem 0.5rem;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--callout-border);
+    background-color: var(--color-surface);
+    color: var(--callout-text);
+    font-size: 0.72rem;
+    font-weight: 750;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .braid-callout-title {
+    font-weight: 700;
+    color: var(--callout-text);
+    overflow-wrap: break-word;
+  }
+
+  .braid-callout-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    color: var(--color-text);
+    overflow-wrap: break-word;
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-callout,
+    .braid-filter-pill {
+      border: 1px solid CanvasText;
+    }
+
+    .braid-callout {
+      border-inline-start-width: 4px;
+    }
+
+    .braid-filter-pill:has(:checked) {
+      border: 2px solid Highlight;
+      outline: 2px solid Highlight;
+    }
+  }
+
+  @media print {
+    .braid-callout-filter {
+      display: none;
+    }
+
+    .braid-callout-scope .braid-callout {
+      display: flex;
+    }
+
+    .braid-callout {
+      box-shadow: none;
+      break-inside: avoid;
+    }
+  }
+}

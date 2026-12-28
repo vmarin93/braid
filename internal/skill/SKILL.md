@@ -36,11 +36,12 @@ Turn dense code into a scannable visual walkthrough using Braid blocks (`d2`, `c
 
 ## Block Reference
 
-Frontmatter (`metrics` optional; `tone`: `neutral` | `positive` | `warning` | `danger`):
+Frontmatter (`accent` optional: `blue` | `violet` | `teal` | `green` | `amber` | `rose` | `orange` | `cyan`; `metrics` optional, `tone`: `neutral` | `positive` | `warning` | `danger`):
 
 ```yaml
 title: Module Walkthrough
 subtitle: Concise subtitle
+accent: teal
 metrics:
   - label: SLA Budget
     value: "< 50ms p99"
