@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"math"
@@ -9,12 +8,6 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
-
-	"gopkg.in/yaml.v3"
-
-	"github.com/vmarin93/braid/internal/parser"
-	"github.com/vmarin93/braid/internal/render"
-	"github.com/vmarin93/braid/internal/spec"
 )
 
 const (
@@ -55,47 +48,67 @@ type CellResult struct {
 
 // PairComparison holds side-by-side deltas for one (model, fixture) pair.
 type PairComparison struct {
-	ModelLabel            string  `json:"model_label"`
-	FixtureID             string  `json:"fixture_id"`
-	FixtureName           string  `json:"fixture_name"`
-	Complete              bool    `json:"complete"`
-	BaselineOutput        int     `json:"baseline_output_tokens"`
-	BraidOutput           int     `json:"braid_output_tokens"`
-	OutputDeltaPct        float64 `json:"output_delta_pct"`
-	BaselineVisibleOutput int     `json:"baseline_visible_output_tokens"`
-	BraidVisibleOutput    int     `json:"braid_visible_output_tokens"`
-	VisibleOutputDeltaPct float64 `json:"visible_output_delta_pct"`
-	BaselineTotal         int     `json:"baseline_total_tokens"`
-	BraidTotal            int     `json:"braid_total_tokens"`
-	TotalDeltaPct         float64 `json:"total_delta_pct"`
-	BaselineDurationNs    int64   `json:"baseline_duration_ns"`
-	BraidDurationNs       int64   `json:"braid_duration_ns"`
-	DurationDeltaPct      float64 `json:"duration_delta_pct"`
+	ModelLabel             string  `json:"model_label"`
+	FixtureID              string  `json:"fixture_id"`
+	FixtureName            string  `json:"fixture_name"`
+	Complete               bool    `json:"complete"`
+	BaselineOutput         int     `json:"baseline_output_tokens"`
+	BraidOutput            int     `json:"braid_output_tokens"`
+	OutputDeltaPct         float64 `json:"output_delta_pct"`
+	BaselineVisibleOutput  int     `json:"baseline_visible_output_tokens"`
+	BraidVisibleOutput     int     `json:"braid_visible_output_tokens"`
+	VisibleOutputDeltaPct  float64 `json:"visible_output_delta_pct"`
+	BaselineTotal          int     `json:"baseline_total_tokens"`
+	BraidTotal             int     `json:"braid_total_tokens"`
+	TotalDeltaPct          float64 `json:"total_delta_pct"`
+	BaselineCacheRead      int     `json:"baseline_cache_read_tokens"`
+	BraidCacheRead         int     `json:"braid_cache_read_tokens"`
+	CacheReadDeltaPct      float64 `json:"cache_read_delta_pct"`
+	BaselineEffectiveInput int     `json:"baseline_effective_input_tokens"`
+	BraidEffectiveInput    int     `json:"braid_effective_input_tokens"`
+	EffectiveInputDeltaPct float64 `json:"effective_input_delta_pct"`
+	BaselineDurationNs     int64   `json:"baseline_duration_ns"`
+	BraidDurationNs        int64   `json:"braid_duration_ns"`
+	DurationDeltaPct       float64 `json:"duration_delta_pct"`
+	BaselineToolCalls      int     `json:"baseline_tool_calls"`
+	BraidToolCalls         int     `json:"braid_tool_calls"`
 }
 
 // ReportSummary aggregates honest A/B numbers over complete baseline+braid pairs.
 type ReportSummary struct {
-	TotalCells                int              `json:"total_cells"`
-	FailedCells               int              `json:"failed_cells"`
-	TotalPairs                int              `json:"total_pairs"`
-	CompletePairs             int              `json:"complete_pairs"`
-	BaselineOutputTokens      int              `json:"baseline_output_tokens"`
-	BraidOutputTokens         int              `json:"braid_output_tokens"`
-	OutputDeltaPct            float64          `json:"output_delta_pct"`
-	BaselineVisibleOutput     int              `json:"baseline_visible_output_tokens"`
-	BraidVisibleOutput        int              `json:"braid_visible_output_tokens"`
-	VisibleOutputDeltaPct     float64          `json:"visible_output_delta_pct"`
-	BaselineTotalTokens       int              `json:"baseline_total_tokens"`
-	BraidTotalTokens          int              `json:"braid_total_tokens"`
-	TotalDeltaPct             float64          `json:"total_delta_pct"`
-	BaselineZeroJSPass        int              `json:"baseline_zero_js_pass"`
-	BaselineZeroJSTotal       int              `json:"baseline_zero_js_total"`
-	BraidZeroJSPass           int              `json:"braid_zero_js_pass"`
-	BraidZeroJSTotal          int              `json:"braid_zero_js_total"`
-	BraidRetryBarPass         int              `json:"braid_retry_bar_pass"`
-	MaxBraidRetries           int              `json:"max_braid_retries"`
-	ContaminatedBaselineCount int              `json:"contaminated_baseline_count"`
-	Pairs                     []PairComparison `json:"pairs,omitempty"`
+	TotalCells                   int              `json:"total_cells"`
+	FailedCells                  int              `json:"failed_cells"`
+	TotalPairs                   int              `json:"total_pairs"`
+	CompletePairs                int              `json:"complete_pairs"`
+	BaselineOutputTokens         int              `json:"baseline_output_tokens"`
+	BraidOutputTokens            int              `json:"braid_output_tokens"`
+	OutputDeltaPct               float64          `json:"output_delta_pct"`
+	BaselineVisibleOutput        int              `json:"baseline_visible_output_tokens"`
+	BraidVisibleOutput           int              `json:"braid_visible_output_tokens"`
+	VisibleOutputDeltaPct        float64          `json:"visible_output_delta_pct"`
+	BaselineTotalTokens          int              `json:"baseline_total_tokens"`
+	BraidTotalTokens             int              `json:"braid_total_tokens"`
+	TotalDeltaPct                float64          `json:"total_delta_pct"`
+	BaselineCacheReadTokens      int              `json:"baseline_cache_read_tokens"`
+	BraidCacheReadTokens         int              `json:"braid_cache_read_tokens"`
+	CacheReadDeltaPct            float64          `json:"cache_read_delta_pct"`
+	BaselineEffectiveInputTokens int              `json:"baseline_effective_input_tokens"`
+	BraidEffectiveInputTokens    int              `json:"braid_effective_input_tokens"`
+	EffectiveInputDeltaPct       float64          `json:"effective_input_delta_pct"`
+	BaselineDurationNs           int64            `json:"baseline_duration_ns"`
+	BraidDurationNs              int64            `json:"braid_duration_ns"`
+	DurationDeltaPct             float64          `json:"duration_delta_pct"`
+	BaselineToolCalls            int              `json:"baseline_tool_calls"`
+	BraidToolCalls               int              `json:"braid_tool_calls"`
+	ToolCallsDeltaPct            float64          `json:"tool_calls_delta_pct"`
+	BaselineZeroJSPass           int              `json:"baseline_zero_js_pass"`
+	BaselineZeroJSTotal          int              `json:"baseline_zero_js_total"`
+	BraidZeroJSPass              int              `json:"braid_zero_js_pass"`
+	BraidZeroJSTotal             int              `json:"braid_zero_js_total"`
+	BraidRetryBarPass            int              `json:"braid_retry_bar_pass"`
+	MaxBraidRetries              int              `json:"max_braid_retries"`
+	ContaminatedBaselineCount    int              `json:"contaminated_baseline_count"`
+	Pairs                        []PairComparison `json:"pairs,omitempty"`
 }
 
 // EvalReport is the top-level JSON artifact saved to results.json.
@@ -188,13 +201,19 @@ func ComputeSummary(cells []CellResult) ReportSummary {
 			pair.BaselineOutput = slot.baseline.Metrics.OutputTokens
 			pair.BaselineVisibleOutput = slot.baseline.Metrics.VisibleOutputTokens()
 			pair.BaselineTotal = slot.baseline.Metrics.TotalTokens
+			pair.BaselineCacheRead = slot.baseline.Metrics.CacheReadTokens
+			pair.BaselineEffectiveInput = slot.baseline.Metrics.EffectiveInputTokens()
 			pair.BaselineDurationNs = int64(slot.baseline.Metrics.Duration)
+			pair.BaselineToolCalls = slot.baseline.Metrics.ToolCalls
 		}
 		if slot.braid != nil {
 			pair.BraidOutput = slot.braid.Metrics.OutputTokens
 			pair.BraidVisibleOutput = slot.braid.Metrics.VisibleOutputTokens()
 			pair.BraidTotal = slot.braid.Metrics.TotalTokens
+			pair.BraidCacheRead = slot.braid.Metrics.CacheReadTokens
+			pair.BraidEffectiveInput = slot.braid.Metrics.EffectiveInputTokens()
 			pair.BraidDurationNs = int64(slot.braid.Metrics.Duration)
+			pair.BraidToolCalls = slot.braid.Metrics.ToolCalls
 		}
 
 		complete := slot.baseline != nil && slot.braid != nil &&
@@ -207,6 +226,8 @@ func ComputeSummary(cells []CellResult) ReportSummary {
 			pair.OutputDeltaPct = pctDelta(pair.BaselineOutput, pair.BraidOutput)
 			pair.VisibleOutputDeltaPct = pctDelta(pair.BaselineVisibleOutput, pair.BraidVisibleOutput)
 			pair.TotalDeltaPct = pctDelta(pair.BaselineTotal, pair.BraidTotal)
+			pair.CacheReadDeltaPct = pctDelta(pair.BaselineCacheRead, pair.BraidCacheRead)
+			pair.EffectiveInputDeltaPct = pctDelta(pair.BaselineEffectiveInput, pair.BraidEffectiveInput)
 			pair.DurationDeltaPct = pctDeltaFloat(float64(pair.BaselineDurationNs), float64(pair.BraidDurationNs))
 
 			s.CompletePairs++
@@ -216,6 +237,14 @@ func ComputeSummary(cells []CellResult) ReportSummary {
 			s.BraidVisibleOutput += pair.BraidVisibleOutput
 			s.BaselineTotalTokens += pair.BaselineTotal
 			s.BraidTotalTokens += pair.BraidTotal
+			s.BaselineCacheReadTokens += pair.BaselineCacheRead
+			s.BraidCacheReadTokens += pair.BraidCacheRead
+			s.BaselineEffectiveInputTokens += pair.BaselineEffectiveInput
+			s.BraidEffectiveInputTokens += pair.BraidEffectiveInput
+			s.BaselineDurationNs += pair.BaselineDurationNs
+			s.BraidDurationNs += pair.BraidDurationNs
+			s.BaselineToolCalls += pair.BaselineToolCalls
+			s.BraidToolCalls += pair.BraidToolCalls
 		}
 
 		s.Pairs = append(s.Pairs, pair)
@@ -225,6 +254,10 @@ func ComputeSummary(cells []CellResult) ReportSummary {
 		s.OutputDeltaPct = pctDelta(s.BaselineOutputTokens, s.BraidOutputTokens)
 		s.VisibleOutputDeltaPct = pctDelta(s.BaselineVisibleOutput, s.BraidVisibleOutput)
 		s.TotalDeltaPct = pctDelta(s.BaselineTotalTokens, s.BraidTotalTokens)
+		s.CacheReadDeltaPct = pctDelta(s.BaselineCacheReadTokens, s.BraidCacheReadTokens)
+		s.EffectiveInputDeltaPct = pctDelta(s.BaselineEffectiveInputTokens, s.BraidEffectiveInputTokens)
+		s.DurationDeltaPct = pctDeltaFloat(float64(s.BaselineDurationNs), float64(s.BraidDurationNs))
+		s.ToolCallsDeltaPct = pctDelta(s.BaselineToolCalls, s.BraidToolCalls)
 	}
 
 	return s
@@ -299,6 +332,12 @@ func FormatSummaryTable(w io.Writer, report EvalReport) error {
 		if _, err := fmt.Fprintf(w, "  Total tokens:    %d -> %d (%s)\n", s.BaselineTotalTokens, s.BraidTotalTokens, formatDelta(s.TotalDeltaPct)); err != nil {
 			return err
 		}
+		if _, err := fmt.Fprintf(w, "  Effective input: %d -> %d (%s)\n", s.BaselineEffectiveInputTokens, s.BraidEffectiveInputTokens, formatDelta(s.EffectiveInputDeltaPct)); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(w, "  Wall-clock time: %s -> %s (%s)\n", formatDurationShort(time.Duration(s.BaselineDurationNs)), formatDurationShort(time.Duration(s.BraidDurationNs)), formatDelta(s.DurationDeltaPct)); err != nil {
+			return err
+		}
 	}
 	if s.BraidZeroJSTotal > 0 {
 		if _, err := fmt.Fprintf(w, "  Braid zero-JS:   %d/%d pass | <=1 retry: %d/%d (max retries: %d)\n", s.BraidZeroJSPass, s.BraidZeroJSTotal, s.BraidRetryBarPass, s.BraidZeroJSTotal, s.MaxBraidRetries); err != nil {
@@ -313,50 +352,15 @@ func FormatSummaryTable(w io.Writer, report EvalReport) error {
 	return nil
 }
 
-// GenerateReportMarkdown generates a dogfooded Braid Markdown document for report
-// by marshaling spec structs with yaml.v3 so emitted YAML matches parser.Parse by construction.
+// GenerateReportMarkdown writes a clean plain-Markdown benchmark summary for
+// terminal, GitHub, and agent consumption alongside the standalone report.html dashboard.
 func GenerateReportMarkdown(report EvalReport) string {
 	var b strings.Builder
 	s := report.Summary
 	effortLabel := displayEffort(report.Effort)
 
-	fm := spec.Frontmatter{
-		Title:    "Braid Local A/B Eval Report",
-		Subtitle: fmt.Sprintf("Run %s | Effort: %s | Complete Pairs: %d/%d", report.RunID, effortLabel, s.CompletePairs, s.TotalPairs),
-	}
-	if s.CompletePairs > 0 {
-		fm.Metrics = append(fm.Metrics,
-			spec.Metric{Label: "Output Tokens", Value: formatDelta(s.OutputDeltaPct), Tone: deltaTone(s.OutputDeltaPct, mvpOutputTarget)},
-			spec.Metric{Label: "Visible Output", Value: formatDelta(s.VisibleOutputDeltaPct), Tone: deltaTone(s.VisibleOutputDeltaPct, mvpOutputTarget)},
-			spec.Metric{Label: "Total Tokens", Value: formatDelta(s.TotalDeltaPct), Tone: deltaTone(s.TotalDeltaPct, 0)},
-		)
-	} else {
-		fm.Metrics = append(fm.Metrics, spec.Metric{
-			Label: "Complete Pairs",
-			Value: fmt.Sprintf("%d/%d", s.CompletePairs, s.TotalPairs),
-			Tone:  spec.MetricToneWarning,
-		})
-	}
-	if s.BraidZeroJSTotal > 0 {
-		zeroJSTone := spec.MetricTonePositive
-		if s.BraidZeroJSPass < s.BraidZeroJSTotal {
-			zeroJSTone = spec.MetricToneWarning
-		}
-		retryTone := spec.MetricTonePositive
-		if s.BraidRetryBarPass < s.BraidZeroJSTotal {
-			retryTone = spec.MetricToneWarning
-		}
-		fm.Metrics = append(fm.Metrics,
-			spec.Metric{Label: "Braid Zero-JS", Value: fmt.Sprintf("%d/%d", s.BraidZeroJSPass, s.BraidZeroJSTotal), Tone: zeroJSTone},
-			spec.Metric{Label: "Braid <=1 Retry", Value: fmt.Sprintf("%d/%d (max %d)", s.BraidRetryBarPass, s.BraidZeroJSTotal, s.MaxBraidRetries), Tone: retryTone},
-		)
-	}
-
-	b.WriteString("---\n")
-	b.WriteString(mustMarshalYAML(fm))
-	b.WriteString("---\n\n")
-
-	fmt.Fprintf(&b, "Automated A/B comparison of **Baseline raw HTML** vs. **Braid** generated on `%s` (effort: `%s`).\n\n", report.Timestamp.UTC().Format(time.RFC3339), effortLabel)
+	fmt.Fprintf(&b, "# Braid Local A/B Eval Report — %s\n\n", oneLine(report.RunID))
+	fmt.Fprintf(&b, "Automated A/B comparison of **Baseline raw HTML** vs. **Braid** generated on `%s` (effort: `%s`, complete pairs: `%d/%d`).\n\n", report.Timestamp.UTC().Format(time.RFC3339), effortLabel, s.CompletePairs, s.TotalPairs)
 
 	b.WriteString("## Executive Summary\n\n")
 	if s.CompletePairs > 0 {
@@ -364,30 +368,22 @@ func GenerateReportMarkdown(report EvalReport) string {
 		b.WriteString("| :--- | ---: | ---: | ---: |\n")
 		fmt.Fprintf(&b, "| Output tokens (incl. thinking) | %d | %d | %s |\n", s.BaselineOutputTokens, s.BraidOutputTokens, formatDelta(s.OutputDeltaPct))
 		fmt.Fprintf(&b, "| Visible output tokens | %d | %d | %s |\n", s.BaselineVisibleOutput, s.BraidVisibleOutput, formatDelta(s.VisibleOutputDeltaPct))
-		fmt.Fprintf(&b, "| Total tokens (input + output) | %d | %d | %s |\n", s.BaselineTotalTokens, s.BraidTotalTokens, formatDelta(s.TotalDeltaPct))
+		fmt.Fprintf(&b, "| Total tokens (uncached input + output) | %d | %d | %s |\n", s.BaselineTotalTokens, s.BraidTotalTokens, formatDelta(s.TotalDeltaPct))
+		fmt.Fprintf(&b, "| Effective input (input + cache read) | %d | %d | %s |\n", s.BaselineEffectiveInputTokens, s.BraidEffectiveInputTokens, formatDelta(s.EffectiveInputDeltaPct))
+		fmt.Fprintf(&b, "| Combined wall-clock time | %s | %s | %s |\n", formatDurationShort(time.Duration(s.BaselineDurationNs)), formatDurationShort(time.Duration(s.BraidDurationNs)), formatDelta(s.DurationDeltaPct))
+		fmt.Fprintf(&b, "| Tool calls | %d | %d | %s |\n", s.BaselineToolCalls, s.BraidToolCalls, formatDelta(s.ToolCallsDeltaPct))
 		fmt.Fprintf(&b, "| Zero-JS HTML pass | %d/%d | %d/%d | - |\n", s.BaselineZeroJSPass, s.BaselineZeroJSTotal, s.BraidZeroJSPass, s.BraidZeroJSTotal)
 		fmt.Fprintf(&b, "| Braid <=1 build retry | - | %d/%d (max %d) | - |\n\n", s.BraidRetryBarPass, s.BraidZeroJSTotal, s.MaxBraidRetries)
 	} else {
 		b.WriteString("No complete, uncontaminated Baseline + Braid pairs finished in this run.\n\n")
 	}
 
-	writeAnomalyCallouts(&b, report)
+	writeAnomalyNotesMD(&b, report)
 
-	// One chapter per model so every chart stays within spec.MaxChartItems (6).
 	for _, modelLabel := range collectModelOrder(report) {
 		fmt.Fprintf(&b, "## Model: %s\n\n", oneLine(modelLabel))
-		completePairs := completePairsForModel(s.Pairs, modelLabel)
-
-		writePairCharts(&b, "Output Tokens (Baseline vs. Braid)", completePairs, func(p PairComparison) (int, int) {
-			return p.BaselineOutput, p.BraidOutput
-		})
-		writePairCharts(&b, "Total Tokens (Baseline vs. Braid)", completePairs, func(p PairComparison) (int, int) {
-			return p.BaselineTotal, p.BraidTotal
-		})
-
-		b.WriteString("### Per-Cell Telemetry & Audit\n\n")
-		b.WriteString("| Fixture | Arm | Status | Output | Visible Out | Thinking | Input | Cache Read | Total | Time | Tools | Retries | Zero-JS | Offline | SVGs | Braid Blocks | HTML | MD |\n")
-		b.WriteString("| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: | ---: | ---: | ---: |\n")
+		b.WriteString("| Fixture | Arm | Status | Output | Visible | Think | Input | Cache | Eff. In | Total | Time | Tools | Retries | Zero-JS | Offline | SVGs | Blocks | HTML | MD |\n")
+		b.WriteString("| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: | ---: | ---: | ---: |\n")
 		for _, c := range report.Cells {
 			if c.ModelLabel != modelLabel {
 				continue
@@ -398,7 +394,7 @@ func GenerateReportMarkdown(report EvalReport) string {
 			}
 			fmt.Fprintf(
 				&b,
-				"| %s | %s | %s | %d | %d | %d | %d | %d | %d | %s | %d | %d | %s | %s | %d | %d | %s | %s |\n",
+				"| %s | %s | %s | %d | %d | %d | %d | %d | %d | %d | %s | %d | %d | %s | %s | %d | %d | %s | %s |\n",
 				escapeMDTableCell(mdCodeSpan(c.FixtureID)),
 				c.Arm,
 				status,
@@ -407,6 +403,7 @@ func GenerateReportMarkdown(report EvalReport) string {
 				c.Metrics.ThinkingTokens,
 				c.Metrics.InputTokens,
 				c.Metrics.CacheReadTokens,
+				c.Metrics.EffectiveInputTokens(),
 				c.Metrics.TotalTokens,
 				formatDurationShort(c.Metrics.Duration),
 				c.Metrics.ToolCalls,
@@ -422,128 +419,26 @@ func GenerateReportMarkdown(report EvalReport) string {
 		b.WriteString("\n")
 	}
 
+	b.WriteString("## Accounting & Methodology Notes\n\n")
+	b.WriteString("- `output_tokens` includes `thinking_tokens`; `Visible = output_tokens - thinking_tokens`.\n")
+	b.WriteString("- `total_tokens = uncached input_tokens + output_tokens` and is sensitive to prompt-cache TTL evictions during long single-turn writes; compare alongside `Effective Input = input_tokens + cache_read_tokens` and `Wall Time`.\n")
+	b.WriteString("- Baseline passes `--disable-slash-commands` without the Braid skill; globally installed host skills (e.g. `modern-web-guidance`) may still activate on Baseline.\n")
 	return b.String()
 }
 
-func writeAnomalyCallouts(b *strings.Builder, report EvalReport) {
-	var failures []string
-	var auditIssues []string
-	var contamination []string
-
-	for _, c := range report.Cells {
-		label := fmt.Sprintf("%s / %s / %s", oneLine(c.ModelLabel), oneLine(c.FixtureID), c.Arm)
-		if c.Status != cellStatusOK {
-			failures = append(failures, fmt.Sprintf("%s: %s", mdCodeSpan(label), mdCodeSpan(oneLine(c.Error))))
-		} else if !c.Audit.HTMLFound {
-			failures = append(failures, fmt.Sprintf("%s: no generated HTML artifact discovered", mdCodeSpan(label)))
-		}
-		if c.Audit.HTMLFound && !c.Audit.ZeroJS {
-			auditIssues = append(auditIssues, fmt.Sprintf("%s failed zero-JS (%s)", mdCodeSpan(label), formatCodeSpanList(c.Audit.JSViolations)))
-		}
-		if c.Audit.HTMLFound && !c.Audit.SelfContained {
-			auditIssues = append(auditIssues, fmt.Sprintf("%s external refs (%s)", mdCodeSpan(label), formatCodeSpanList(c.Audit.ExternalRefs)))
-		}
-		if c.Contaminated {
-			contamination = append(contamination, mdCodeSpan(label))
-		}
-	}
-
-	if len(failures) > 0 {
-		writeFencedYAML(b, "callout", spec.CalloutBlock{
-			Severity: spec.CalloutSeverityDanger,
-			Title:    "Failed or Incomplete Cells",
-			Body:     strings.Join(failures, "; "),
-		})
-	}
-	if len(contamination) > 0 {
-		writeFencedYAML(b, "callout", spec.CalloutBlock{
-			Severity: spec.CalloutSeverityWarning,
-			Title:    "Baseline Contamination Detected",
-			Body:     "Baseline arm unexpectedly loaded the braid skill or ran braid build (excluded from complete pairs): " + strings.Join(contamination, ", "),
-		})
-	}
-	if len(auditIssues) > 0 {
-		writeFencedYAML(b, "callout", spec.CalloutBlock{
-			Severity: spec.CalloutSeverityWarning,
-			Title:    "HTML Audit Violations",
-			Body:     strings.Join(auditIssues, "; "),
-		})
-	}
-}
-
-// writePairCharts emits one or more bar charts chunked to at most spec.MaxChartItems
-// bars (3 baseline+braid pairs per chart) so generated report.md always passes validation.
-func writePairCharts(b *strings.Builder, baseTitle string, pairs []PairComparison, values func(PairComparison) (int, int)) {
-	if len(pairs) == 0 {
+func writeAnomalyNotesMD(b *strings.Builder, report EvalReport) {
+	alerts := buildAlerts(report)
+	if len(alerts) == 0 {
 		return
 	}
-	const maxPairsPerChart = spec.MaxChartItems / 2
-	totalChunks := (len(pairs) + maxPairsPerChart - 1) / maxPairsPerChart
-
-	for chunkIdx := range totalChunks {
-		start := chunkIdx * maxPairsPerChart
-		end := min(start+maxPairsPerChart, len(pairs))
-		chunk := pairs[start:end]
-
-		title := baseTitle
-		if totalChunks > 1 {
-			title = fmt.Sprintf("%s (%d/%d)", baseTitle, chunkIdx+1, totalChunks)
+	b.WriteString("## Diagnostics & Anomalies\n\n")
+	for _, a := range alerts {
+		fmt.Fprintf(b, "### %s\n\n", a.Title)
+		for _, item := range a.Items {
+			fmt.Fprintf(b, "- %s: %s\n", mdCodeSpan(item.Label), mdCodeSpan(item.Detail))
 		}
-
-		items := make([]spec.ChartItem, 0, len(chunk)*2)
-		for _, p := range chunk {
-			baseVal, braidVal := values(p)
-			delta := pctDelta(baseVal, braidVal)
-			baseF := float64(baseVal)
-			braidF := float64(braidVal)
-			items = append(items,
-				spec.ChartItem{Label: p.FixtureName + " · baseline", Value: &baseF},
-				spec.ChartItem{Label: p.FixtureName + " · braid", Value: &braidF, Note: formatDelta(delta)},
-			)
-		}
-
-		writeFencedYAML(b, "chart", spec.ChartBlock{
-			Type:  spec.ChartTypeBar,
-			Title: title,
-			Unit:  "tok",
-			Items: items,
-		})
+		b.WriteByte('\n')
 	}
-}
-
-func writeFencedYAML(b *strings.Builder, blockType string, v any) {
-	b.WriteString("```")
-	b.WriteString(blockType)
-	b.WriteByte('\n')
-	b.WriteString(mustMarshalYAML(v))
-	b.WriteString("```\n\n")
-}
-
-func mustMarshalYAML(v any) string {
-	data, err := yaml.Marshal(v)
-	if err != nil {
-		// Marshaling static spec structs cannot fail; panic loudly in tests if broken.
-		panic(fmt.Sprintf("marshal eval report %T: %v", v, err))
-	}
-	return string(data)
-}
-
-// CompileReportHTML compiles generated report.md into a standalone zero-JS HTML
-// report using Braid's own parser and renderer in-process.
-func CompileReportHTML(ctx context.Context, reportMD []byte) ([]byte, error) {
-	doc, parseErrs := parser.Parse(reportMD)
-	if len(parseErrs) > 0 {
-		return nil, fmt.Errorf("parse eval report markdown: %w", &parseErrs)
-	}
-
-	res, valErrs, err := render.Render(ctx, doc, nil)
-	if err != nil {
-		return nil, fmt.Errorf("render eval report html: %w", err)
-	}
-	if len(valErrs) > 0 {
-		return nil, fmt.Errorf("validate eval report html: %w", &valErrs)
-	}
-	return res.HTML, nil
 }
 
 func collectModelOrder(report EvalReport) []string {
@@ -564,17 +459,6 @@ func completePairsForModel(pairs []PairComparison, modelLabel string) []PairComp
 		}
 	}
 	return out
-}
-
-func deltaTone(deltaPct, positiveThreshold float64) spec.MetricTone {
-	switch {
-	case deltaPct <= positiveThreshold:
-		return spec.MetricTonePositive
-	case deltaPct < 0:
-		return spec.MetricToneNeutral
-	default:
-		return spec.MetricToneWarning
-	}
 }
 
 func displayEffort(e Effort) string {
@@ -618,18 +502,8 @@ func formatBytesKB(n int) string {
 	return fmt.Sprintf("%.1fKB", float64(n)/1024.0)
 }
 
-func formatCodeSpanList(items []string) string {
-	spans := make([]string, len(items))
-	for i, item := range items {
-		spans[i] = mdCodeSpan(oneLine(item))
-	}
-	return strings.Join(spans, "; ")
-}
-
 // mdCodeSpan wraps raw text in a CommonMark inline code span so literal HTML
-// tags (like <script> or <link href=...>) render visibly instead of being
-// stripped by Goldmark. Triple backticks are neutralized so marshaled YAML
-// never emits a closing Markdown code fence inside a callout block.
+// tags (like <script> or <link href=...>) stay escaped in Markdown output.
 func mdCodeSpan(raw string) string {
 	safe := strings.ReplaceAll(oneLine(raw), "```", "` ` `")
 	if safe == "" {

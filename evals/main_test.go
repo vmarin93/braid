@@ -172,25 +172,37 @@ func TestOrchestrator_EndToEndWithFakeRunner(t *testing.T) {
 
 	// Verify aggregate summary math.
 	wantSummary := ReportSummary{
-		TotalCells:            4,
-		FailedCells:           0,
-		TotalPairs:            2,
-		CompletePairs:         2,
-		BaselineOutputTokens:  16000,
-		BraidOutputTokens:     4000,
-		OutputDeltaPct:        -75.0,
-		BaselineVisibleOutput: 13000,
-		BraidVisibleOutput:    2000,
-		VisibleOutputDeltaPct: -84.6,
-		BaselineTotalTokens:   40000,
-		BraidTotalTokens:      24000,
-		TotalDeltaPct:         -40.0,
-		BaselineZeroJSPass:    2,
-		BaselineZeroJSTotal:   2,
-		BraidZeroJSPass:       2,
-		BraidZeroJSTotal:      2,
-		BraidRetryBarPass:     2,
-		MaxBraidRetries:       0,
+		TotalCells:                   4,
+		FailedCells:                  0,
+		TotalPairs:                   2,
+		CompletePairs:                2,
+		BaselineOutputTokens:         16000,
+		BraidOutputTokens:            4000,
+		OutputDeltaPct:               -75.0,
+		BaselineVisibleOutput:        13000,
+		BraidVisibleOutput:           2000,
+		VisibleOutputDeltaPct:        -84.6,
+		BaselineTotalTokens:          40000,
+		BraidTotalTokens:             24000,
+		TotalDeltaPct:                -40.0,
+		BaselineCacheReadTokens:      16000,
+		BraidCacheReadTokens:         12000,
+		CacheReadDeltaPct:            -25.0,
+		BaselineEffectiveInputTokens: 40000,
+		BraidEffectiveInputTokens:    32000,
+		EffectiveInputDeltaPct:       -20.0,
+		BaselineDurationNs:           int64(40 * time.Second),
+		BraidDurationNs:              int64(24 * time.Second),
+		DurationDeltaPct:             -40.0,
+		BaselineToolCalls:            12,
+		BraidToolCalls:               10,
+		ToolCallsDeltaPct:            -16.7,
+		BaselineZeroJSPass:           2,
+		BaselineZeroJSTotal:          2,
+		BraidZeroJSPass:              2,
+		BraidZeroJSTotal:             2,
+		BraidRetryBarPass:            2,
+		MaxBraidRetries:              0,
 	}
 	gotSummary := report.Summary
 	gotSummary.Pairs = nil // checked separately below
@@ -220,20 +232,32 @@ func TestOrchestrator_EndToEndWithFakeRunner(t *testing.T) {
 		}
 	}
 
-	// Dogfooded report.html must itself pass zero-JS and self-contained audit with charts.
+	// Standalone report.html dashboard must pass zero-JS and self-contained audits,
+	// render 4 inline SVG charts (output split, total, effective input, wall time),
+	// and link directly to copied artifacts.
 	reportHTML, err := outRoot.ReadFile("report.html")
 	if err != nil {
 		t.Fatalf("read report.html: %v", err)
 	}
 	reportAudit := AuditHTML(reportHTML)
 	if !reportAudit.ZeroJS {
-		t.Errorf("dogfooded report.html failed ZeroJS: %v", reportAudit.JSViolations)
+		t.Errorf("report.html failed ZeroJS: %v", reportAudit.JSViolations)
 	}
 	if !reportAudit.SelfContained {
-		t.Errorf("dogfooded report.html failed SelfContained: %v", reportAudit.ExternalRefs)
+		t.Errorf("report.html failed SelfContained: %v", reportAudit.ExternalRefs)
 	}
-	if reportAudit.BraidBlocks.Charts < 2 {
-		t.Errorf("dogfooded report.html Charts = %d, want >= 2", reportAudit.BraidBlocks.Charts)
+	if reportAudit.SVGCount != 4 {
+		t.Errorf("report.html SVGCount = %d, want 4", reportAudit.SVGCount)
+	}
+	reportHTMLStr := string(reportHTML)
+	for _, wantHref := range []string{
+		`href="./default/01-small-module/baseline.html"`,
+		`href="./default/01-small-module/braid.html"`,
+		`href="./default/01-small-module/braid.md"`,
+	} {
+		if !strings.Contains(reportHTMLStr, wantHref) {
+			t.Errorf("report.html missing artifact link %q", wantHref)
+		}
 	}
 
 	// Verify results.json round-trips cleanly.
@@ -254,7 +278,7 @@ func TestOrchestrator_EndToEndWithFakeRunner(t *testing.T) {
 		t.Fatalf("FormatSummaryTable() error: %v", err)
 	}
 	tableOut := tableBuf.String()
-	for _, want := range []string{"01-small-module", "02-medium-service", "-75.0%", "-40.0%", "2/2 pass"} {
+	for _, want := range []string{"01-small-module", "02-medium-service", "-75.0%", "-40.0%", "Effective input:", "Wall-clock time:", "2/2 pass"} {
 		if !strings.Contains(tableOut, want) {
 			t.Errorf("summary table missing %q:\n%s", want, tableOut)
 		}
@@ -325,16 +349,18 @@ func TestOrchestrator_PartialFailureAndContaminationResilience(t *testing.T) {
 	if !audit.ZeroJS {
 		t.Errorf("report.html failed ZeroJS: %v", audit.JSViolations)
 	}
-	if audit.BraidBlocks.Callouts < 2 {
-		t.Errorf("report.html Callouts = %d, want >= 2 (failure + contamination)", audit.BraidBlocks.Callouts)
+	reportHTMLStr := string(reportHTML)
+	for _, want := range []string{"Failed or Incomplete Cells", "Baseline Contamination Detected"} {
+		if !strings.Contains(reportHTMLStr, want) {
+			t.Errorf("report.html missing anomaly alert %q", want)
+		}
 	}
 }
 
-func TestGenerateReportMarkdown_MultiModelAndChartChunking(t *testing.T) {
+func TestRenderReportHTML_MultiModelDashboard(t *testing.T) {
 	t.Parallel()
 
-	// 4 complete fixtures for one model -> 8 bars > spec.MaxChartItems (6),
-	// so GenerateReportMarkdown must chunk into 2 valid bar charts per metric.
+	// 2 models x 4 fixtures -> renders 4 SVG charts per model (8 total) with zero JS.
 	var cells []CellResult
 	for _, model := range []string{"gemini-4-neon-high", "gemini-4-hydrogen-high"} {
 		for i := 1; i <= 4; i++ {
@@ -348,7 +374,7 @@ func TestGenerateReportMarkdown_MultiModelAndChartChunking(t *testing.T) {
 					FixtureName: name,
 					Arm:         ArmBaseline,
 					Status:      cellStatusOK,
-					Metrics:     RunMetrics{OutputTokens: 6000, TotalTokens: 18000, Duration: 10 * time.Second},
+					Metrics:     RunMetrics{InputTokens: 12000, CacheReadTokens: 30000, OutputTokens: 6000, ThinkingTokens: 1200, TotalTokens: 18000, Duration: 10 * time.Second},
 					Audit:       AuditResult{HTMLFound: true, ZeroJS: true, SelfContained: true, HTMLBytes: 24000},
 				},
 				CellResult{
@@ -358,7 +384,7 @@ func TestGenerateReportMarkdown_MultiModelAndChartChunking(t *testing.T) {
 					FixtureName: name,
 					Arm:         ArmBraid,
 					Status:      cellStatusOK,
-					Metrics:     RunMetrics{OutputTokens: 2000, TotalTokens: 11000, Duration: 6 * time.Second},
+					Metrics:     RunMetrics{InputTokens: 9000, CacheReadTokens: 18000, OutputTokens: 2000, ThinkingTokens: 800, TotalTokens: 11000, Duration: 6 * time.Second},
 					Audit:       AuditResult{HTMLFound: true, ZeroJS: true, SelfContained: true, HTMLBytes: 42000, MDBytes: 3500},
 				},
 			)
@@ -375,22 +401,28 @@ func TestGenerateReportMarkdown_MultiModelAndChartChunking(t *testing.T) {
 	}
 
 	md := GenerateReportMarkdown(report)
-	htmlBytes, err := CompileReportHTML(t.Context(), []byte(md))
+	for _, want := range []string{"Effective input", "gemini-4-neon-high", "gemini-4-hydrogen-high", "Accounting & Methodology Notes"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("GenerateReportMarkdown() missing %q", want)
+		}
+	}
+
+	htmlBytes, err := RenderReportHTML(report)
 	if err != nil {
-		t.Fatalf("CompileReportHTML() error (chart chunking failed?): %v\n--- report.md ---\n%s", err, md)
+		t.Fatalf("RenderReportHTML() error: %v", err)
 	}
 
 	audit := AuditHTML(htmlBytes)
 	if !audit.ZeroJS || !audit.SelfContained {
-		t.Errorf("compiled multi-model report failed audit: zeroJS=%v selfContained=%v", audit.ZeroJS, audit.SelfContained)
+		t.Errorf("rendered multi-model report failed audit: zeroJS=%v selfContained=%v (js=%v ext=%v)", audit.ZeroJS, audit.SelfContained, audit.JSViolations, audit.ExternalRefs)
 	}
-	// 2 models * 2 metrics (output + total) * 2 chunks (3 pairs + 1 pair) = 8 bar charts.
-	if audit.BraidBlocks.Charts != 8 {
-		t.Errorf("compiled multi-model report Charts = %d, want 8", audit.BraidBlocks.Charts)
+	// 2 models * 4 charts (output split, total, effective input, wall time) = 8 SVGs.
+	if audit.SVGCount != 8 {
+		t.Errorf("rendered multi-model report SVGCount = %d, want 8", audit.SVGCount)
 	}
 }
 
-func TestCompileReportHTML_PreservesAuditTagsInCallouts(t *testing.T) {
+func TestRenderReportHTML_PreservesEscapedAuditDiagnostics(t *testing.T) {
 	t.Parallel()
 
 	cells := []CellResult{
@@ -428,16 +460,16 @@ func TestCompileReportHTML_PreservesAuditTagsInCallouts(t *testing.T) {
 		Summary:   ComputeSummary(cells),
 	}
 
-	md := GenerateReportMarkdown(report)
-	htmlBytes, err := CompileReportHTML(t.Context(), []byte(md))
+	htmlBytes, err := RenderReportHTML(report)
 	if err != nil {
-		t.Fatalf("CompileReportHTML() error: %v\n--- report.md ---\n%s", err, md)
+		t.Fatalf("RenderReportHTML() error: %v", err)
+	}
+	audit := AuditHTML(htmlBytes)
+	if !audit.ZeroJS || !audit.SelfContained {
+		t.Errorf("report with escaped diagnostics failed audit: zeroJS=%v selfContained=%v", audit.ZeroJS, audit.SelfContained)
 	}
 
 	htmlStr := string(htmlBytes)
-	if strings.Contains(htmlStr, "raw HTML omitted") {
-		t.Errorf("compiled report.html stripped diagnostic tags as raw HTML:\n%s", htmlStr)
-	}
 	for _, want := range []string{
 		"&lt;script&gt; element",
 		"onclick on &lt;button&gt;",
@@ -446,7 +478,7 @@ func TestCompileReportHTML_PreservesAuditTagsInCallouts(t *testing.T) {
 		"&lt;raw&gt; tag",
 	} {
 		if !strings.Contains(htmlStr, want) {
-			t.Errorf("compiled report.html missing preserved diagnostic %q", want)
+			t.Errorf("rendered report.html missing escaped diagnostic %q", want)
 		}
 	}
 }

@@ -493,14 +493,14 @@ dispatchLoop:
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		// Preserve any completed/dispatched cells to disk even on SIGINT/cancel.
 		if dispatched > 0 {
-			if writeErr := writeReportOutputs(context.WithoutCancel(ctx), cfg.OutDir, report); writeErr != nil {
+			if writeErr := writeReportOutputs(cfg.OutDir, report); writeErr != nil {
 				return report, errors.Join(ctxErr, writeErr)
 			}
 		}
 		return report, ctxErr
 	}
 
-	if err := writeReportOutputs(ctx, cfg.OutDir, report); err != nil {
+	if err := writeReportOutputs(cfg.OutDir, report); err != nil {
 		return report, err
 	}
 	return report, nil
@@ -646,7 +646,7 @@ func (o *Orchestrator) runCell(ctx context.Context, cfg EvalConfig, job evalJob)
 	return cell
 }
 
-func writeReportOutputs(ctx context.Context, outDir string, report EvalReport) error {
+func writeReportOutputs(outDir string, report EvalReport) error {
 	jsonBytes, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal results.json: %w", err)
@@ -661,9 +661,9 @@ func writeReportOutputs(ctx context.Context, outDir string, report EvalReport) e
 		return fmt.Errorf("write report.md: %w", err)
 	}
 
-	reportHTML, err := CompileReportHTML(ctx, []byte(reportMD))
+	reportHTML, err := RenderReportHTML(report)
 	if err != nil {
-		return fmt.Errorf("compile report.html: %w", err)
+		return fmt.Errorf("render report.html: %w", err)
 	}
 	//nolint:gosec // G306: generated HTML report is opened in a local browser.
 	if err := os.WriteFile(filepath.Join(outDir, "report.html"), reportHTML, 0o644); err != nil {
