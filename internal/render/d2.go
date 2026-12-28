@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"io"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
@@ -22,8 +23,10 @@ import (
 )
 
 const (
-	defaultDiagramPad    int64 = 24
-	defaultDiagramLayout       = "dagre"
+	defaultDiagramPad    int64   = 24
+	defaultDiagramLayout         = "dagre"
+	wideDiagramMinWidth  float64 = 1350
+	wideDiagramMinAspect float64 = 3.5
 
 	hintD2BuiltInShapes = "remove icon or shape: image and use built-in D2 shapes (e.g. cylinder, queue, person, cloud)"
 	hintD2SafeLinks     = "use http, https, mailto, #anchor, or a relative link"
@@ -33,13 +36,15 @@ const (
 type diagramView struct {
 	AriaLabel string
 	PopoverID string
+	IsWide    bool
 	InlineSVG template.HTML
 	ZoomSVG   template.HTML
 }
 
 var diagramTmpl = template.Must(template.New("diagram").Parse(
-	`<figure class="braid-diagram" role="group" aria-label="{{ .AriaLabel }}">` +
+	`<figure class="braid-diagram{{ if .IsWide }} braid-diagram-wide{{ end }}" role="group" aria-label="{{ .AriaLabel }}">` +
 		`<div class="braid-diagram-toolbar">` +
+		`{{ if .IsWide }}<span class="braid-diagram-hint">Scroll horizontally or expand</span>{{ end }}` +
 		`<button type="button" class="braid-diagram-zoom-btn" popovertarget="{{ .PopoverID }}" popovertargetaction="show" aria-label="Expand {{ .AriaLabel }}">Expand</button>` +
 		`</div>` +
 		`<div class="braid-diagram-canvas" tabindex="0">{{ .InlineSVG }}</div>` +
@@ -110,14 +115,23 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 
 	// Compile once, serialize SVG twice with distinct salts so inline and popover copies
 	// never share DOM IDs or unscoped CSS overlay rules under zero-JS rendering.
-	// Inline uses Scale 1.0 (intrinsic size, shrinking via max-inline-size: 100%);
-	// zoom uses Scale -1.0 + Center so the lightbox fits both wide and portrait diagrams.
-	inlineSVG, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "inline", 1.0, false)
+	// Compact diagrams shrink inline via max-inline-size: 100% and fit the zoom lightbox
+	// with Scale -1.0 + Center; ultra-wide ribbons keep 1:1 Scale in both views so text
+	// stays legible with horizontal scroll instead of crushing labels below readable size.
+	inlineSVG, dims, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "inline", 1.0, false)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
 	}
 
-	zoomSVG, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "zoom", -1.0, true)
+	isWide := dims.isWideRibbon()
+	zoomScale := -1.0
+	zoomCenter := true
+	if isWide {
+		zoomScale = 1.0
+		zoomCenter = false
+	}
+
+	zoomSVG, _, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "zoom", zoomScale, zoomCenter)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
 	}
@@ -125,6 +139,7 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 	view := diagramView{
 		AriaLabel: diagramAriaLabel(diagram, diagramNum),
 		PopoverID: fmt.Sprintf("d2-zoom-%d", diagramNum),
+		IsWide:    isWide,
 		//nolint:gosec // G203: D2 SVG output is structurally verified zero-JS and offline-safe via sanitizeAndScopeSVG.
 		InlineSVG: template.HTML(inlineSVG),
 		//nolint:gosec // G203: D2 SVG output is structurally verified zero-JS and offline-safe via sanitizeAndScopeSVG.
@@ -138,6 +153,18 @@ func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int
 	return rendered, nil, nil
 }
 
+type svgDimensions struct {
+	width  float64
+	height float64
+}
+
+func (d svgDimensions) isWideRibbon() bool {
+	if d.width <= wideDiagramMinWidth || d.height <= 0 {
+		return false
+	}
+	return d.width/d.height >= wideDiagramMinAspect
+}
+
 func renderSVGVariant(
 	ctx context.Context,
 	block *spec.DiagramBlock,
@@ -146,7 +173,7 @@ func renderSVGVariant(
 	variant string,
 	scale float64,
 	center bool,
-) (string, []spec.ValidationError, error) {
+) (string, svgDimensions, []spec.ValidationError, error) {
 	salt := fmt.Sprintf("braid-d2-%d-%s", diagramNum, variant)
 	// Leave Title empty so d2svg only sets role="img" + <title> when the author sets
 	// vars.d2-config.title; otherwise <figure>/<dialog> aria-labels name the diagram
@@ -162,24 +189,24 @@ func renderSVGVariant(
 	rawSVG, err := d2svg.RenderContext(ctx, diagram, renderOpts)
 	if err != nil {
 		if isContextError(ctx, err) {
-			return "", nil, fmt.Errorf("render d2 svg (%s): %w", variant, err)
+			return "", svgDimensions{}, nil, fmt.Errorf("render d2 svg (%s): %w", variant, err)
 		}
-		return "", []spec.ValidationError{
+		return "", svgDimensions{}, []spec.ValidationError{
 			diagramValidationError(block, 0, err.Error(), d2ErrorHint(err.Error())),
 		}, nil
 	}
 
-	scoped, reason, hint, err := sanitizeAndScopeSVG(rawSVG, salt)
+	scoped, dims, reason, hint, err := sanitizeAndScopeSVG(rawSVG, salt)
 	if err != nil {
-		return "", nil, fmt.Errorf("process d2 svg (%s): %w", variant, err)
+		return "", svgDimensions{}, nil, fmt.Errorf("process d2 svg (%s): %w", variant, err)
 	}
 	if reason != "" {
-		return "", []spec.ValidationError{
+		return "", svgDimensions{}, []spec.ValidationError{
 			diagramValidationError(block, 0, "rendered d2 diagram contains disallowed markup: "+reason, hint),
 		}, nil
 	}
 
-	return scoped, nil, nil
+	return scoped, dims, nil, nil
 }
 
 func diagramValidationError(block *spec.DiagramBlock, line int, msg, hint string) spec.ValidationError {
@@ -326,10 +353,10 @@ func validateDiagramTarget(block *spec.DiagramBlock, diagram *d2target.Diagram) 
 // sanitizeAndScopeSVG validates every SVG XML token against Braid's zero-JS and offline
 // invariants, scopes D2's unscoped <style> overlay selectors to the SVG's diagramHash,
 // and prefixes un-salted element IDs structurally without mutating visible text nodes.
-func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint string, err error) {
-	diagramHash, unscoped, err := scanSVGMetadata(rawSVG)
+func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped string, dims svgDimensions, reason, hint string, err error) {
+	diagramHash, dims, unscoped, err := scanSVGMetadata(rawSVG)
 	if err != nil {
-		return "", "", "", err
+		return "", svgDimensions{}, "", "", err
 	}
 
 	dec := xml.NewDecoder(bytes.NewReader(rawSVG))
@@ -341,24 +368,24 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 	for {
 		tok, tokErr := dec.Token()
 		if errors.Is(tokErr, io.EOF) {
-			return out.String(), "", "", nil
+			return out.String(), dims, "", "", nil
 		}
 		if tokErr != nil {
-			return "", "", "", fmt.Errorf("parse svg xml: %w", tokErr)
+			return "", svgDimensions{}, "", "", fmt.Errorf("parse svg xml: %w", tokErr)
 		}
 
 		switch t := tok.(type) {
 		case xml.ProcInst:
-			return "", fmt.Sprintf("contains XML processing instruction <?%s?>", t.Target), hintD2OfflineMarkup, nil
+			return "", dims, fmt.Sprintf("contains XML processing instruction <?%s?>", t.Target), hintD2OfflineMarkup, nil
 		case xml.Directive:
-			return "", "contains XML directive", hintD2OfflineMarkup, nil
+			return "", dims, "contains XML directive", hintD2OfflineMarkup, nil
 		case xml.StartElement:
 			if styleDepth > 0 {
-				return "", fmt.Sprintf("contains nested <%s> element inside <style>", t.Name.Local), hintD2OfflineMarkup, nil
+				return "", dims, fmt.Sprintf("contains nested <%s> element inside <style>", t.Name.Local), hintD2OfflineMarkup, nil
 			}
 			local := strings.ToLower(t.Name.Local)
 			if isDisallowedSVGElement(local) {
-				return "", fmt.Sprintf("contains <%s> element", t.Name.Local), hintD2OfflineMarkup, nil
+				return "", dims, fmt.Sprintf("contains <%s> element", t.Name.Local), hintD2OfflineMarkup, nil
 			}
 
 			out.WriteByte('<')
@@ -366,7 +393,7 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 			for _, attr := range t.Attr {
 				attrName := strings.ToLower(attr.Name.Local)
 				if len(attrName) > 2 && strings.HasPrefix(attrName, "on") {
-					return "", fmt.Sprintf("contains inline event handler attribute %q", attr.Name.Local), hintD2OfflineMarkup, nil
+					return "", dims, fmt.Sprintf("contains inline event handler attribute %q", attr.Name.Local), hintD2OfflineMarkup, nil
 				}
 
 				val := attr.Value
@@ -374,10 +401,10 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 				case "href":
 					if local == "a" {
 						if !isSafeURL([]byte(val)) {
-							return "", fmt.Sprintf("contains unsafe href %q", val), hintD2SafeLinks, nil
+							return "", dims, fmt.Sprintf("contains unsafe href %q", val), hintD2SafeLinks, nil
 						}
 					} else if !strings.HasPrefix(val, "#") {
-						return "", fmt.Sprintf("contains external href %q on <%s>", val, t.Name.Local), hintD2OfflineMarkup, nil
+						return "", dims, fmt.Sprintf("contains external href %q on <%s>", val, t.Name.Local), hintD2OfflineMarkup, nil
 					}
 					val = rewriteFragmentRef(val, prefix, unscoped)
 				case "id":
@@ -388,7 +415,7 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 					val = rewriteIDList(val, prefix, unscoped)
 				default:
 					if hasDisallowedCSSRef(val, attrName == "style") {
-						return "", fmt.Sprintf("contains external CSS reference in %q attribute", attr.Name.Local), hintD2OfflineMarkup, nil
+						return "", dims, fmt.Sprintf("contains external CSS reference in %q attribute", attr.Name.Local), hintD2OfflineMarkup, nil
 					}
 					val = rewriteCSSURLRefs(val, prefix, unscoped)
 				}
@@ -397,7 +424,7 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 				out.WriteString(formatXMLAttrName(attr.Name))
 				out.WriteString(`="`)
 				if err := xml.EscapeText(&out, []byte(val)); err != nil {
-					return "", "", "", fmt.Errorf("escape svg attr %q: %w", attr.Name.Local, err)
+					return "", svgDimensions{}, "", "", fmt.Errorf("escape svg attr %q: %w", attr.Name.Local, err)
 				}
 				out.WriteByte('"')
 			}
@@ -412,7 +439,7 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 					css := styleBuf.String()
 					styleBuf.Reset()
 					if reason, hint := validateSVGStyleCSS(css); reason != "" {
-						return "", reason, hint, nil
+						return "", dims, reason, hint, nil
 					}
 					out.WriteString(scopeStyleBlock(css, diagramHash, prefix, unscoped))
 				}
@@ -425,7 +452,7 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 				// Accumulate the full <style> body so comments/CDATA cannot split forbidden sequences.
 				styleBuf.Write(t)
 			} else if err := xml.EscapeText(&out, t); err != nil {
-				return "", "", "", fmt.Errorf("escape svg text: %w", err)
+				return "", svgDimensions{}, "", "", fmt.Errorf("escape svg text: %w", err)
 			}
 		case xml.Comment:
 			// Strip XML comments from compiled SVG output.
@@ -433,12 +460,14 @@ func sanitizeAndScopeSVG(rawSVG []byte, prefix string) (scoped, reason, hint str
 	}
 }
 
-// scanSVGMetadata reads D2's salted diagramHash class and collects every element ID
-// that does not already embed the diagramHash token.
-func scanSVGMetadata(rawSVG []byte) (string, map[string]struct{}, error) {
+// scanSVGMetadata reads D2's salted diagramHash class, root viewBox dimensions,
+// and every element ID that does not already embed the diagramHash token.
+func scanSVGMetadata(rawSVG []byte) (string, svgDimensions, map[string]struct{}, error) {
 	dec := xml.NewDecoder(bytes.NewReader(rawSVG))
 	var diagramHash string
+	var dims svgDimensions
 	var allIDs []string
+	seenRootSVG := false
 
 	for {
 		tok, err := dec.Token()
@@ -446,23 +475,31 @@ func scanSVGMetadata(rawSVG []byte) (string, map[string]struct{}, error) {
 			break
 		}
 		if err != nil {
-			return "", nil, fmt.Errorf("parse svg xml: %w", err)
+			return "", svgDimensions{}, nil, fmt.Errorf("parse svg xml: %w", err)
 		}
 		start, ok := tok.(xml.StartElement)
 		if !ok {
 			continue
 		}
+		isSVG := strings.EqualFold(start.Name.Local, "svg")
 		for _, attr := range start.Attr {
 			switch attr.Name.Local {
 			case "class":
-				if diagramHash == "" && strings.EqualFold(start.Name.Local, "svg") {
+				if diagramHash == "" && isSVG {
 					diagramHash = extractDiagramHash(attr.Value)
+				}
+			case "viewBox":
+				if !seenRootSVG && isSVG {
+					dims = parseSVGViewBox(attr.Value)
 				}
 			case "id":
 				if attr.Value != "" {
 					allIDs = append(allIDs, attr.Value)
 				}
 			}
+		}
+		if isSVG {
+			seenRootSVG = true
 		}
 	}
 
@@ -474,7 +511,20 @@ func scanSVGMetadata(rawSVG []byte) (string, map[string]struct{}, error) {
 		}
 		unscoped[id] = struct{}{}
 	}
-	return diagramHash, unscoped, nil
+	return diagramHash, dims, unscoped, nil
+}
+
+func parseSVGViewBox(raw string) svgDimensions {
+	fields := strings.Fields(raw)
+	if len(fields) != 4 {
+		return svgDimensions{}
+	}
+	w, errW := strconv.ParseFloat(fields[2], 64)
+	h, errH := strconv.ParseFloat(fields[3], 64)
+	if errW != nil || errH != nil || w <= 0 || h <= 0 {
+		return svgDimensions{}
+	}
+	return svgDimensions{width: w, height: h}
 }
 
 func extractDiagramHash(classAttr string) string {

@@ -608,7 +608,7 @@ func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
 			`<g id="a&amp;b" filter="url(#f1)"><a xlink:href="#a%26b"><text>literal url(#f1)</text></a></g>` +
 			`</svg>`
 
-		got, reason, _, err := sanitizeAndScopeSVG([]byte(raw), "p1")
+		got, _, reason, _, err := sanitizeAndScopeSVG([]byte(raw), "p1")
 		if err != nil || reason != "" {
 			t.Fatalf("sanitizeAndScopeSVG() failed: reason=%q err=%v", reason, err)
 		}
@@ -659,7 +659,7 @@ func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, reason, _, err := sanitizeAndScopeSVG([]byte(tc.svg), "p1")
+			_, _, reason, _, err := sanitizeAndScopeSVG([]byte(tc.svg), "p1")
 			if err != nil {
 				t.Fatalf("unexpected err: %v", err)
 			}
@@ -667,6 +667,55 @@ func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
 				t.Errorf("sanitizeAndScopeSVG(%s) accepted disallowed SVG", tc.name)
 			}
 		})
+	}
+}
+
+func TestRenderDiagramWideRibbonMode(t *testing.T) {
+	t.Parallel()
+
+	// Long horizontal chain exceeds wideDiagramMinWidth (1350px) and aspect ratio (3.5:1),
+	// so RenderDiagram switches to scrollable 1:1 wide-ribbon mode instead of crushing labels.
+	block := &spec.DiagramBlock{
+		BlockIndex: 2,
+		SourceLine: 10,
+		Source: strings.Join([]string{
+			"direction: right",
+			`s1: "Incoming Request"`,
+			`s2: "Auth & Rate Limit"`,
+			`s3: "Parse & Validate"`,
+			`s4: "Idempotency Lookup"`,
+			`s5: "Compute & Persist"`,
+			`s6: "Emit Response"`,
+			`s1 -> s2 -> s3 -> s4 -> s5 -> s6`,
+		}, "\n"),
+	}
+
+	gotHTML, valErrs, err := RenderDiagram(t.Context(), block, 1)
+	if err != nil {
+		t.Fatalf("RenderDiagram() unexpected error: %v", err)
+	}
+	if len(valErrs) > 0 {
+		t.Fatalf("RenderDiagram() unexpected validation errors: %v", valErrs)
+	}
+
+	out := string(gotHTML)
+	for _, want := range []string{
+		`<figure class="braid-diagram braid-diagram-wide" role="group" aria-label="Diagram 1">`,
+		`<span class="braid-diagram-hint">Scroll horizontally or expand</span>`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("wide diagram output missing %q", want)
+		}
+	}
+
+	// Wide diagrams keep intrinsic width/height (Scale: 1.0) in the zoom popover too.
+	_, afterZoom, ok := strings.Cut(out, `<div class="braid-diagram-popover-canvas" tabindex="0">`)
+	if !ok {
+		t.Fatal("missing popover canvas wrapper")
+	}
+	zoomSVGTag, _, _ := strings.Cut(afterZoom, ">")
+	if !strings.Contains(zoomSVGTag, `width="`) || !strings.Contains(zoomSVGTag, `height="`) {
+		t.Errorf("wide diagram popover <svg> should keep intrinsic width/height (Scale: 1.0), got: %s", zoomSVGTag)
 	}
 }
 
