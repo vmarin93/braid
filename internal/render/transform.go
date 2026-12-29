@@ -66,11 +66,11 @@ var transformTmpl = template.Must(template.New("transform").Parse(
 		`{{- end -}}` +
 		`</ul>` +
 		`{{- else -}}` +
-		`<div class="braid-transform-code-wrap">` +
+		`<div class="braid-transform-code-wrap braid-code-shell">` +
 		`{{- if .Path -}}` +
-		`<div class="braid-transform-code-meta">` +
-		`<code class="braid-transform-path">{{ .Path }}</code>` +
-		`<span class="braid-transform-lines">{{ .LineBadge }}</span>` +
+		`<div class="braid-transform-code-meta braid-code-bar">` +
+		`<code class="braid-transform-path braid-code-path">{{ .Path }}</code>` +
+		`<span class="braid-transform-lines braid-code-lines">{{ .LineBadge }}</span>` +
 		`</div>` +
 		`{{- end -}}` +
 		`<div class="braid-transform-code braid-code-frame{{ if not .Numbered }} braid-code-inline{{ end }}">{{ .Code }}</div>` +
@@ -184,37 +184,26 @@ func renderTransformStage(
 		view.Rows = rows
 		return view, nil, nil
 
-	case stage.IsSnippetBacked():
-		prefix := fmt.Sprintf("stage #%d (%s): snippet: ", stageNum, title)
-		resolved, valErr, err := resolveAndHighlightSnippet(
+	case stage.IsSnippetBacked() || stage.HasCode():
+		panel, valErrs, err := renderCodeOrSnippet(
 			meta,
 			blockType,
-			prefix,
+			fmt.Sprintf("stage #%d (%s): snippet: ", stageNum, title),
 			fmt.Sprintf("transform stage #%d snippet", stageNum),
+			fmt.Sprintf("transform stage #%d code", stageNum),
 			title,
-			*stage.Snippet,
+			stage.Snippet,
+			stage.Code,
+			stage.Lang,
 			reader,
 		)
-		if err != nil {
-			return transformStageView{}, nil, err
+		if err != nil || len(valErrs) > 0 {
+			return transformStageView{}, valErrs, err
 		}
-		if valErr != nil {
-			return transformStageView{}, []spec.ValidationError{*valErr}, nil
-		}
-
-		view.Path = resolved.Path
-		view.LineBadge = resolved.LineBadge
-		view.Numbered = true
-		view.Code = resolved.Code
-		return view, nil, nil
-
-	case stage.HasCode():
-		highlighted, err := highlightInlineCode(stage.Code, stage.Lang, title+" code example")
-		if err != nil {
-			return transformStageView{}, nil, fmt.Errorf("highlight transform stage #%d code: %w", stageNum, err)
-		}
-		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
-		view.Code = template.HTML(highlighted)
+		view.Path = panel.Path
+		view.LineBadge = panel.LineBadge
+		view.Numbered = panel.Numbered
+		view.Code = panel.Code
 		return view, nil, nil
 
 	default:

@@ -9,37 +9,37 @@ description: >-
 
 # Braid Visual Explainers
 
-Build scannable zero-JS walkthroughs with `d2`, `schema`, `transform`, `scenario`, `compare`, `steps`, `cards`, `snippet`, `accordion`.
+Build scannable zero-JS walkthroughs with `d2`, `schema`, `transform`, `scenario`, `compare`, `chart`, `steps`, `cards`, `snippet`, `accordion`, `callout`.
 
 ## Workflow
-1. Read source once with line numbers (`nl -ba <file>` or `grep -n` + `sed -n 'A,Bp'`).
-2. Write `.braid/<slug>.md` (lowercase hyphenated slug).
+1. Read source with line numbers (`nl -ba <file>` or `grep -n` + `sed -n 'A,Bp'`).
+2. Write `.braid/<slug>.md` (lowercase hyphenated).
 3. Run `braid build <slug>` (validates all blocks, zero-JS HTML; skip `--help`, `braid validate`, `<script` greps).
 4. Fix all errors in one edit and rebuild.
 
 ## Rules & Block Discipline
-- **Zero-echo code:** Reference repo code via `snippet`, file-backed `compare`, or `transform`/`scenario` `snippet` (`file` + `lines`, forward slashes). Normal fences: CLI/pseudocode only.
+- **Zero-echo code:** Cite repo code via `snippet`, file-backed `compare`, or `transform`/`scenario` `snippet` (`file`+`lines`, forward slashes). Normal fences: CLI/pseudocode only.
 - **Purposeful visuals:** Every block is optional — skip filler.
-  - `metrics`: Operational constraints only (no LOC/file/node counts).
-  - `chart`: Quantitative runtime/domain data (`bar|stacked-bar|donut` or SVG `line|grouped-bar`), never LOC/file counts.
-  - `cards`: Conceptual contracts only, never file inventories.
-  - `schema`: Data models — ERD from `fk:` + table cards (no duplicate `d2` ERD).
-  - `transform`: Worked pipelines (2–6 stages: `rows`, `code`, `snippet`).
-  - `scenario`: Switcher (2–6 tabs or `numbered: true`) syncing `gauge`, `readouts`, `chart`, `body`, `table` (`text|mono|chip`), `code`/`snippet`.
+  - `metrics`: Operational constraints (no LOC/file/node counts).
+  - `chart`: Runtime/domain quantities (no LOC/file counts).
+  - `cards`: Conceptual contracts (no file inventories).
+  - `schema`: Data models (`fk:` ERD + table cards; no duplicate `d2`).
+  - `transform`: Worked pipelines (2–6 stages).
+  - `scenario`: Switcher (2–6 tabs or `numbered: true`) syncing `gauge`, `readouts`, `chart`, `body`, `table`, `code`/`snippet`.
   - `accordion`: Deep dives, invariants, tests, trade-offs (closed unless `open: true`).
-  - `callout`: Avoid `danger`/`warning`; put trade-offs in `compare` `why:` or `accordion`.
-- **Syntax:** Top-level fences only (never in lists). Strict YAML rejects unknown keys, bad enums, `&`/`*` aliases; use `>` for prose with `: `. `title`/`subtitle` are plain text; Markdown works in `why`, `detail`, `summary`, `body`, `note`. Auto-numbered `##` headings (no `1.`/`Chapter 1:`). No raw HTML or `<script>`.
+  - `callout`: Rare; prefer `compare` `why:` or `accordion`.
+- **Syntax:** Top-level fences only (never in lists). Strict YAML rejects unknown keys, bad enums, `&`/`*` aliases; use `>` for prose with `: `. Plain text in `title`/`subtitle`; Markdown in `why`, `detail`, `summary`, `body`, `note`. Auto-numbered `##` headings (no `1.`/`Chapter 1:`). No raw HTML or `<script>`.
 
 ## Weave: Code Explainer
 1. **Intro (2-3 sentences):** Goal and scope.
 2. **Callers & Contract:** Invokers, inputs/outputs, consumers.
-3. **Triaged Concepts (1-3):** `compare` (**Naive vs. Actual**) with `why:`.
-4. **Journey (`##` Chapters):** Trace with `snippet`, `steps`, `cards`, `schema`, `transform`, `scenario`, `chart`, `d2` (`<= 8-10` nodes, semantic classes, `\n`-wrapped labels; `direction: down` for 5+ steps, `right` for 3-4 columns).
-5. **Edge Cases & Deep Dives:** Table (`Edge Case | Where Handled | Why It Matters`) and/or `accordion`.
+3. **Triaged Concepts (1-3):** `compare` (**Naive vs. Actual**) + `why:`.
+4. **Journey (`##` Chapters):** Trace via `snippet`, `steps`, `cards`, `schema`, `transform`, `scenario`, `chart`, `d2` (`<=8-10` nodes, classes, `\n` labels; `direction: down` for 5+ steps, `right` for 3-4 cols).
+5. **Edge Cases & Deep Dives:** Table (`Edge Case | Where Handled | Why It Matters`) or `accordion`.
 
 ## Block Reference
 
-Frontmatter (`accent`: `orange` default, or `blue|violet|teal|green|amber|rose|cyan`; `tone`: `neutral|positive|warning|danger`):
+Frontmatter (`accent`: `orange` default, `blue|violet|teal|green|amber|rose|cyan`; `tone`: `neutral|positive|warning|danger`):
 ```yaml
 title: Module Walkthrough
 subtitle: Concise subtitle
@@ -81,7 +81,7 @@ title: Flow
 items: [{title: Parse, file: path/to/file.go:10-15, detail: Validates strictly.}]
 ```
 
-`chart` (`bar|stacked-bar|donut`: `items:[{label,value}]`; `line|grouped-bar`: `x`+`series`, optional `x_label`/`y_label`):
+`chart` (`bar|stacked-bar|donut`: `items:[{label,value}]`; `line`: 2–12 `x`, 1–6 `series`, signed ok; `grouped-bar`: 1–8 `x`, 2–6 `series`, `<=24` bars, `>=0`; optional `x_label`/`y_label`):
 ```chart
 type: line
 title: Backoff
@@ -117,7 +117,7 @@ stages:
   - {title: JSON, badge: Decimal, lang: json, code: '{"unit_price":"2.90"}'}
 ```
 
-`scenario` (2–6; optional `numbered`, shared `gauge`, shared `columns` with `text|mono|chip`):
+`scenario` (2–6; optional `numbered`, shared `gauge`/`columns` `kind: text|mono|chip`, `table: {title, columns, rows: [[...]]}`):
 ```scenario
 title: Bucket Trace
 numbered: true

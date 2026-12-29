@@ -110,10 +110,16 @@ func TestRenderSchema_WithForeignKeys(t *testing.T) {
 		}
 	}
 
-	// Verify ERD SVG shows table names only (no role subtitle lines inside diagram boxes).
+	// Verify ERD SVG shows table names only (no role subtitle lines inside diagram boxes)
+	// and preserves semantic log/queue classes matching the table cards.
 	erdPart, _, hasGrid := strings.Cut(htmlStr, `<div class="braid-schema-grid">`)
 	if !hasGrid {
 		t.Fatalf("RenderSchema() missing schema grid")
+	}
+	for _, wantClass := range []string{` schema-log"`, ` schema-queue"`} {
+		if !strings.Contains(erdPart, wantClass) {
+			t.Errorf("RenderSchema() ERD missing role class %q", wantClass)
+		}
 	}
 	for _, forbiddenRole := range []string{">Auth<", ">Domain<", ">Lookup<", ">Join<", ">Log<", ">Queue<"} {
 		if strings.Contains(erdPart, forbiddenRole) {

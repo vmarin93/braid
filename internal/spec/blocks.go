@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ParseLineRange parses a 1-based single line ("42") or inclusive range ("54-72")
@@ -927,7 +928,7 @@ func (b *SchemaBlock) ResolveForeignKeys() []SchemaForeignKey {
 	if b == nil || len(b.Tables) == 0 {
 		return nil
 	}
-	tablesByLower, tableNames := b.indexTables()
+	tablesByLower, tableNames, _ := b.indexTables(false)
 	fks, _ := b.resolveFKs(tablesByLower, tableNames)
 	return fks
 }
@@ -948,11 +949,21 @@ func (b *SchemaBlock) Validate() []ValidationError {
 		}}
 	}
 
+	// Pass 1: validate tables, roles, and columns while building the lookup index for Pass 2.
+	tablesByLower, tableNames, errs := b.indexTables(true)
+
+	// Pass 2: resolve all foreign keys against the full table/column index so forward references work.
+	_, fkErrs := b.resolveFKs(tablesByLower, tableNames)
+	errs = append(errs, fkErrs...)
+
+	return errs
+}
+
+func (b *SchemaBlock) indexTables(validate bool) (map[string]*schemaTableIndex, []string, []ValidationError) {
 	var errs []ValidationError
 	tablesByLower := make(map[string]*schemaTableIndex, len(b.Tables))
 	tableNames := make([]string, 0, len(b.Tables))
 
-	// Pass 1: validate tables, roles, and columns while building the lookup index for Pass 2.
 	for i := range b.Tables {
 		tbl := &b.Tables[i]
 		tblNum := i + 1
@@ -960,20 +971,33 @@ func (b *SchemaBlock) Validate() []ValidationError {
 		tblLabel := indexedLabel(tblNum, name)
 
 		var idx *schemaTableIndex
-		if name == "" {
-			errs = append(errs, ValidationError{
-				BlockType: b.BlockType(),
-				Message:   fmt.Sprintf("table #%d: name is required", tblNum),
-				Hint:      fmt.Sprintf("add a name to table #%d", tblNum),
-			})
-		} else {
-			lowerName := strings.ToLower(name)
-			if _, exists := tablesByLower[lowerName]; exists {
+		switch {
+		case name == "":
+			if validate {
 				errs = append(errs, ValidationError{
 					BlockType: b.BlockType(),
-					Message:   fmt.Sprintf("table %s: duplicate table name", tblLabel),
-					Hint:      "use unique table names within a schema block",
+					Message:   fmt.Sprintf("table #%d: name is required", tblNum),
+					Hint:      fmt.Sprintf("add a name to table #%d", tblNum),
 				})
+			}
+		case !hasVisibleText(name):
+			if validate {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table #%d: name must contain visible characters", tblNum),
+					Hint:      fmt.Sprintf("use a printable table name for table #%d", tblNum),
+				})
+			}
+		default:
+			lowerName := strings.ToLower(name)
+			if _, exists := tablesByLower[lowerName]; exists {
+				if validate {
+					errs = append(errs, ValidationError{
+						BlockType: b.BlockType(),
+						Message:   fmt.Sprintf("table %s: duplicate table name", tblLabel),
+						Hint:      "use unique table names within a schema block",
+					})
+				}
 			} else {
 				idx = &schemaTableIndex{
 					tableIndex:    i,
@@ -986,29 +1010,31 @@ func (b *SchemaBlock) Validate() []ValidationError {
 			}
 		}
 
-		roleRaw := strings.TrimSpace(string(tbl.Role))
-		if roleRaw == "" {
-			tbl.Role = ""
-		} else {
-			parsedRole, err := ParseSchemaTableRole(roleRaw)
-			if err != nil {
+		if validate {
+			roleRaw := strings.TrimSpace(string(tbl.Role))
+			if roleRaw == "" {
+				tbl.Role = ""
+			} else {
+				parsedRole, err := ParseSchemaTableRole(roleRaw)
+				if err != nil {
+					errs = append(errs, ValidationError{
+						BlockType: b.BlockType(),
+						Message:   fmt.Sprintf("table %s: invalid role %q", tblLabel, tbl.Role),
+						Hint:      "allowed: " + allowedSchemaTableRoles,
+					})
+				} else {
+					tbl.Role = parsedRole
+				}
+			}
+
+			if len(tbl.Columns) == 0 {
 				errs = append(errs, ValidationError{
 					BlockType: b.BlockType(),
-					Message:   fmt.Sprintf("table %s: invalid role %q", tblLabel, tbl.Role),
-					Hint:      "allowed: " + allowedSchemaTableRoles,
+					Message:   fmt.Sprintf("table %s: columns is required", tblLabel),
+					Hint:      fmt.Sprintf("add at least one column with name and type to table %s", tblLabel),
 				})
-			} else {
-				tbl.Role = parsedRole
+				continue
 			}
-		}
-
-		if len(tbl.Columns) == 0 {
-			errs = append(errs, ValidationError{
-				BlockType: b.BlockType(),
-				Message:   fmt.Sprintf("table %s: columns is required", tblLabel),
-				Hint:      fmt.Sprintf("add at least one column with name and type to table %s", tblLabel),
-			})
-			continue
 		}
 
 		seenCols := make(map[string]bool, len(tbl.Columns))
@@ -1018,20 +1044,33 @@ func (b *SchemaBlock) Validate() []ValidationError {
 			colName := strings.TrimSpace(col.Name)
 			colLabel := indexedLabel(colNum, colName)
 
-			if colName == "" {
-				errs = append(errs, ValidationError{
-					BlockType: b.BlockType(),
-					Message:   fmt.Sprintf("table %s: column #%d: name is required", tblLabel, colNum),
-					Hint:      fmt.Sprintf("add a name to column #%d in table %s", colNum, tblLabel),
-				})
-			} else {
-				lowerCol := strings.ToLower(colName)
-				if seenCols[lowerCol] {
+			switch {
+			case colName == "":
+				if validate {
 					errs = append(errs, ValidationError{
 						BlockType: b.BlockType(),
-						Message:   fmt.Sprintf("table %s: column %s: duplicate column name", tblLabel, colLabel),
-						Hint:      fmt.Sprintf("use unique column names inside table %s", tblLabel),
+						Message:   fmt.Sprintf("table %s: column #%d: name is required", tblLabel, colNum),
+						Hint:      fmt.Sprintf("add a name to column #%d in table %s", colNum, tblLabel),
 					})
+				}
+			case !hasVisibleText(colName):
+				if validate {
+					errs = append(errs, ValidationError{
+						BlockType: b.BlockType(),
+						Message:   fmt.Sprintf("table %s: column #%d: name must contain visible characters", tblLabel, colNum),
+						Hint:      fmt.Sprintf("use a printable column name for column #%d in table %s", colNum, tblLabel),
+					})
+				}
+			default:
+				lowerCol := strings.ToLower(colName)
+				if seenCols[lowerCol] {
+					if validate {
+						errs = append(errs, ValidationError{
+							BlockType: b.BlockType(),
+							Message:   fmt.Sprintf("table %s: column %s: duplicate column name", tblLabel, colLabel),
+							Hint:      fmt.Sprintf("use unique column names inside table %s", tblLabel),
+						})
+					}
 				} else {
 					seenCols[lowerCol] = true
 					if idx != nil {
@@ -1041,7 +1080,7 @@ func (b *SchemaBlock) Validate() []ValidationError {
 				}
 			}
 
-			if strings.TrimSpace(col.Type) == "" {
+			if validate && strings.TrimSpace(col.Type) == "" {
 				errs = append(errs, ValidationError{
 					BlockType: b.BlockType(),
 					Message:   fmt.Sprintf("table %s: column %s: type is required", tblLabel, colLabel),
@@ -1051,50 +1090,18 @@ func (b *SchemaBlock) Validate() []ValidationError {
 		}
 	}
 
-	// Pass 2: resolve all foreign keys against the full table/column index so forward references work.
-	_, fkErrs := b.resolveFKs(tablesByLower, tableNames)
-	errs = append(errs, fkErrs...)
-
-	return errs
+	return tablesByLower, tableNames, errs
 }
 
-func (b *SchemaBlock) indexTables() (map[string]*schemaTableIndex, []string) {
-	tablesByLower := make(map[string]*schemaTableIndex, len(b.Tables))
-	tableNames := make([]string, 0, len(b.Tables))
-
-	for i := range b.Tables {
-		tbl := &b.Tables[i]
-		name := strings.TrimSpace(tbl.Name)
-		if name == "" {
-			continue
+// hasVisibleText reports whether s contains at least one printable non-space rune
+// outside ASCII control bytes (which D2/XML sanitization strips).
+func hasVisibleText(s string) bool {
+	for _, r := range s {
+		if r >= 0x20 && r != 0x7f && !unicode.IsSpace(r) {
+			return true
 		}
-		lowerName := strings.ToLower(name)
-		if _, exists := tablesByLower[lowerName]; exists {
-			continue
-		}
-
-		idx := &schemaTableIndex{
-			tableIndex:    i,
-			canonicalName: name,
-			colsByLower:   make(map[string]string, len(tbl.Columns)),
-			colNames:      make([]string, 0, len(tbl.Columns)),
-		}
-		for _, col := range tbl.Columns {
-			colName := strings.TrimSpace(col.Name)
-			if colName == "" {
-				continue
-			}
-			lowerCol := strings.ToLower(colName)
-			if _, exists := idx.colsByLower[lowerCol]; !exists {
-				idx.colsByLower[lowerCol] = colName
-				idx.colNames = append(idx.colNames, colName)
-			}
-		}
-		tablesByLower[lowerName] = idx
-		tableNames = append(tableNames, name)
 	}
-
-	return tablesByLower, tableNames
+	return false
 }
 
 func (b *SchemaBlock) resolveFKs(
@@ -1478,7 +1485,7 @@ type ScenarioItem struct {
 	Gauge    *ScenarioGauge    `yaml:"gauge"`
 	Readouts []ScenarioReadout `yaml:"readouts"`
 	Body     string            `yaml:"body"`
-	Chart    *ScenarioChart    `yaml:"chart"`
+	Chart    *ChartBlock       `yaml:"chart"`
 	Table    *ScenarioTable    `yaml:"table"`
 	Code     string            `yaml:"code"`
 	Lang     string            `yaml:"lang"`
@@ -1508,36 +1515,6 @@ type ScenarioReadout struct {
 	Value  string     `yaml:"value"`
 	Detail string     `yaml:"detail"`
 	Tone   MetricTone `yaml:"tone"`
-}
-
-// ScenarioChart embeds a chart inside a scenario panel.
-type ScenarioChart struct {
-	Type   ChartType     `yaml:"type"`
-	Title  string        `yaml:"title"`
-	Unit   string        `yaml:"unit"`
-	XLabel string        `yaml:"x_label"`
-	YLabel string        `yaml:"y_label"`
-	Items  []ChartItem   `yaml:"items"`
-	X      []string      `yaml:"x"`
-	Series []ChartSeries `yaml:"series"`
-}
-
-// ToChartBlock converts the embedded scenario chart into a standalone ChartBlock
-// so validation and rendering share a single source of truth without field drift.
-func (c *ScenarioChart) ToChartBlock() *ChartBlock {
-	if c == nil {
-		return nil
-	}
-	return &ChartBlock{
-		Type:   c.Type,
-		Title:  c.Title,
-		Unit:   c.Unit,
-		XLabel: c.XLabel,
-		YLabel: c.YLabel,
-		Items:  c.Items,
-		X:      c.X,
-		Series: c.Series,
-	}
 }
 
 // ScenarioColumn defines one column header and display kind for a ScenarioTable.
@@ -1770,9 +1747,7 @@ func (s *ScenarioItem) validate(
 	}
 
 	if s.Chart != nil {
-		cb := s.Chart.ToChartBlock()
-		errs = append(errs, cb.validate(blockType, prefix+"chart: ")...)
-		s.Chart.Type = cb.Type
+		errs = append(errs, s.Chart.validate(blockType, prefix+"chart: ")...)
 	}
 
 	if s.Table != nil {

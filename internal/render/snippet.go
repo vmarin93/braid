@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 
 	"github.com/vmarin93/braid/internal/resolver"
@@ -34,27 +35,96 @@ var snippetTmpl = template.Must(template.New("snippet").Parse(
 	`{{- define "snippet-header" -}}` +
 		`{{- if .Title }}<span class="braid-snippet-title">{{ .Title }}</span>{{ end -}}` +
 		`<span class="braid-snippet-meta">` +
-		`<code class="braid-snippet-path">{{ .Path }}</code>` +
-		`<span class="braid-snippet-lines">{{ .LineBadge }}</span>` +
+		`<code class="braid-snippet-path braid-code-path">{{ .Path }}</code>` +
+		`<span class="braid-snippet-lines braid-code-lines">{{ .LineBadge }}</span>` +
 		`</span>` +
 		`{{- end -}}` +
 		`{{- if .Collapsed -}}` +
-		`<details class="braid-snippet braid-snippet-collapsible">` +
-		`<summary class="braid-snippet-header">{{ template "snippet-header" . }}</summary>` +
+		`<details class="braid-snippet braid-code-shell braid-snippet-collapsible">` +
+		`<summary class="braid-snippet-header braid-code-bar">{{ template "snippet-header" . }}</summary>` +
 		`<div class="braid-snippet-code braid-code-frame">{{ .Code }}</div>` +
 		`</details>` +
 		`{{- else -}}` +
-		`<figure class="braid-snippet">` +
-		`<figcaption class="braid-snippet-header">{{ template "snippet-header" . }}</figcaption>` +
+		`<figure class="braid-snippet braid-code-shell">` +
+		`<figcaption class="braid-snippet-header braid-code-bar">{{ template "snippet-header" . }}</figcaption>` +
 		`<div class="braid-snippet-code braid-code-frame">{{ .Code }}</div>` +
 		`</figure>` +
 		`{{- end -}}`,
 ))
 
+type codePanelView struct {
+	Path      string
+	LineBadge string
+	Numbered  bool
+	Code      template.HTML
+}
+
 type resolvedSnippet struct {
 	Path      string
 	LineBadge string
 	Code      template.HTML
+}
+
+func renderCodeOrSnippet(
+	meta spec.BlockMeta,
+	blockType, msgPrefix, snippetErrLabel, codeErrLabel, title string,
+	snippet *spec.SnippetRef,
+	code, lang string,
+	reader SnippetReader,
+) (codePanelView, []spec.ValidationError, error) {
+	if snippet != nil {
+		resolved, valErr, err := resolveAndHighlightSnippet(
+			meta,
+			blockType,
+			msgPrefix,
+			snippetErrLabel,
+			title,
+			*snippet,
+			reader,
+		)
+		if err != nil {
+			return codePanelView{}, nil, err
+		}
+		if valErr != nil {
+			return codePanelView{}, []spec.ValidationError{*valErr}, nil
+		}
+		return codePanelView{
+			Path:      resolved.Path,
+			LineBadge: resolved.LineBadge,
+			Numbered:  true,
+			Code:      resolved.Code,
+		}, nil, nil
+	}
+
+	highlighted, err := highlightInlineCode(code, lang, title+" code example")
+	if err != nil {
+		return codePanelView{}, nil, fmt.Errorf("highlight %s: %w", codeErrLabel, err)
+	}
+	return codePanelView{
+		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
+		Code: template.HTML(highlighted),
+	}, nil, nil
+}
+
+func highlightInlineCode(content, lang, ariaLabel string) (string, error) {
+	var lexer chroma.Lexer
+	if trimmed := strings.TrimSpace(lang); trimmed != "" {
+		lexer = lexers.Get(trimmed)
+	}
+
+	// Strip a single trailing newline (standard for YAML block scalars) so inline
+	// code panels do not emit a blank trailing line at the bottom.
+	normalized := strings.TrimSuffix(content, "\n")
+	normalized = strings.TrimSuffix(normalized, "\r")
+
+	highlighted, err := highlightWithLexer(normalized, lexer, codeFormatOptions{
+		ariaLabel: ariaLabel,
+		ensureLF:  true,
+	})
+	if err != nil {
+		return "", fmt.Errorf("highlight inline code (%q): %w", lang, err)
+	}
+	return highlighted, nil
 }
 
 func resolveAndHighlightSnippet(

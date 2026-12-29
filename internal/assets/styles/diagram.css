@@ -256,8 +256,42 @@
 
     .color-N1 { color: var(--d2-n1); }
     .color-N2 { color: var(--d2-n2); }
+    .color-N3 { color: var(--d2-n3); }
+    .color-N4 { color: var(--d2-n4); }
+    .color-N5 { color: var(--d2-n5); }
+    .color-N6 { color: var(--d2-n6); }
+    .color-N7 { color: var(--d2-n7); }
     .color-B1 { color: var(--d2-b1); }
+    .color-B2 { color: var(--d2-b2); }
+    .color-B3 { color: var(--d2-b3); }
+    .color-B4 { color: var(--d2-b4); }
+    .color-B5 { color: var(--d2-b5); }
+    .color-B6 { color: var(--d2-b6); }
+    .color-AA2 { color: var(--d2-aa2); }
+    .color-AA4 { color: var(--d2-aa4); }
+    .color-AA5 { color: var(--d2-aa5); }
+    .color-AB4 { color: var(--d2-ab4); }
+    .color-AB5 { color: var(--d2-ab5); }
+
+    .background-color-N1 { background-color: var(--d2-n1); }
+    .background-color-N2 { background-color: var(--d2-n2); }
+    .background-color-N3 { background-color: var(--d2-n3); }
+    .background-color-N4 { background-color: var(--d2-n4); }
+    .background-color-N5 { background-color: var(--d2-n5); }
+    .background-color-N6 { background-color: var(--d2-n6); }
     .background-color-N7 { background-color: var(--d2-n7); }
+    .background-color-B1 { background-color: var(--d2-b1); }
+    .background-color-B2 { background-color: var(--d2-b2); }
+    .background-color-B3 { background-color: var(--d2-b3); }
+    .background-color-B4 { background-color: var(--d2-b4); }
+    .background-color-B5 { background-color: var(--d2-b5); }
+    .background-color-B6 { background-color: var(--d2-b6); }
+    .background-color-AA2 { background-color: var(--d2-aa2); }
+    .background-color-AA4 { background-color: var(--d2-aa4); }
+    .background-color-AA5 { background-color: var(--d2-aa5); }
+    .background-color-AB4 { background-color: var(--d2-ab4); }
+    .background-color-AB5 { background-color: var(--d2-ab5); }
+
     .appendix text.text { fill: var(--d2-n1); }
     .light-code { display: none; }
     .dark-code { display: block; }

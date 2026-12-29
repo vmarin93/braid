@@ -1735,7 +1735,7 @@ func TestParseScenarioBlock(t *testing.T) {
 								Badge:  "Debt (-2.0)",
 								Tone:   spec.MetricToneDanger,
 								Gauge:  &spec.ScenarioGauge{Value: &v2, Tone: spec.MetricToneDanger},
-								Chart: &spec.ScenarioChart{
+								Chart: &spec.ChartBlock{
 									Type: spec.ChartTypeDonut,
 									Unit: "£",
 									Items: []spec.ChartItem{

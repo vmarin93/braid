@@ -217,19 +217,21 @@
 
   .braid-chart-line-swatch {
     flex: 0 0 auto;
-    inline-size: 1.125rem;
-    block-size: 0;
-    border-block-start: 2.5px solid var(--series-color, var(--braid-chart-1));
-    border-radius: 1px;
+    display: block;
+    inline-size: 1.5rem;
+    block-size: 0.375rem;
   }
 
-  .braid-chart-line-swatch[data-dashed="true"] {
-    border-block-start-style: dashed;
+  .braid-chart-line-swatch line {
+    stroke: var(--series-color, var(--braid-chart-1));
+    stroke-width: 2.5;
+    stroke-linecap: round;
   }
 
   .braid-chart-svg-wrap {
     inline-size: 100%;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
   }
 
   .braid-chart-svg {

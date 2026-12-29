@@ -351,6 +351,10 @@ func TestAuditHTML_CSSScannerAndSrcsetEdgeCases(t *testing.T) {
 
 		doc := []byte(`<!DOCTYPE html><html><body>
   <figure class="braid-chart braid-chart-line">
+    <ul class="braid-chart-series-legend">
+      <li><svg class="braid-chart-line-swatch" viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3"></line></svg><span>S1</span></li>
+      <li><svg class="braid-chart-line-swatch" viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke-dasharray="6 3.5"></line></svg><span>S2</span></li>
+    </ul>
     <svg viewBox="0 0 100 50"></svg>
     <div class="visually-hidden"><table><caption>Hidden data</caption><tr><td>1</td></tr></table></div>
   </figure>

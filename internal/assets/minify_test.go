@@ -96,11 +96,11 @@ func TestEmbeddedCSS_MinifiedAndSharedPrimitivesInCore(t *testing.T) {
 		t.Errorf("minified StyleCSS (%d B) should be smaller than raw partials (%d B)", len(StyleCSS), rawTotal)
 	}
 
-	// Shared primitives must be available in core so cards/steps/compare work without FeatureProse.
+	// Shared primitives must be available in core so cards/steps/compare/transform/scenario work without FeatureProse.
 	coreOnly := AssembleCSS(0)
 	for _, want := range []string{
 		".braid-file-pill{",
-		":where(.braid-card-summary,.braid-card-quirk,.braid-step-detail,.braid-compare-desc,.braid-compare-why-body) code{",
+		":where(.braid-main :not(pre)>code:not([class])){",
 	} {
 		if !strings.Contains(coreOnly, want) {
 			t.Errorf("core CSS missing shared primitive %q", want)

@@ -1834,7 +1834,7 @@ func TestScenarioBlockValidate(t *testing.T) {
 							{Label: "tokens", Value: "-2.0", Tone: " DANGER "},
 							{Label: "delay", Value: "1.0s", Detail: "`ceil(2/2s)`"},
 						},
-						Chart: &spec.ScenarioChart{
+						Chart: &spec.ChartBlock{
 							Type: " stacked-bar ",
 							Unit: "£",
 							Items: []spec.ChartItem{
@@ -1963,7 +1963,7 @@ func TestScenarioBlockValidate(t *testing.T) {
 						Tone:     "loud",
 						Gauge:    &spec.ScenarioGauge{Value: nil, Tone: "bad"},
 						Readouts: []spec.ScenarioReadout{},
-						Chart:    &spec.ScenarioChart{Type: "pie"},
+						Chart:    &spec.ChartBlock{Type: "pie"},
 						Table:    &spec.ScenarioTable{Rows: [][]string{{"a", "b"}}},
 						Code:     "x := 1",
 						Snippet:  &spec.SnippetRef{File: "a.go", Lines: "1-2", StartLine: 1, EndLine: 2},
@@ -2165,5 +2165,36 @@ func TestScenarioBlockValidate(t *testing.T) {
 				tc.checkPost(t, &b)
 			}
 		})
+	}
+}
+
+func TestSchemaBlockRejectsControlCharOnlyNames(t *testing.T) {
+	t.Parallel()
+
+	block := &spec.SchemaBlock{
+		Tables: []spec.SchemaTable{
+			{
+				Name: "\x07\x1f",
+				Columns: []spec.SchemaColumn{
+					{Name: "\x00\x0b", Type: "UUID"},
+				},
+			},
+		},
+	}
+
+	wantErrs := []spec.ValidationError{
+		{
+			BlockType: "schema",
+			Message:   "table #1: name must contain visible characters",
+			Hint:      "use a printable table name for table #1",
+		},
+		{
+			BlockType: "schema",
+			Message:   "table #1 (\x07\x1f): column #1: name must contain visible characters",
+			Hint:      "use a printable column name for column #1 in table #1 (\x07\x1f)",
+		},
+	}
+	if diff := cmp.Diff(wantErrs, block.Validate()); diff != "" {
+		t.Errorf("SchemaBlock.Validate() mismatch (-want +got):\n%s", diff)
 	}
 }

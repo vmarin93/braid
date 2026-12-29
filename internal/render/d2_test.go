@@ -848,6 +848,37 @@ func TestRenderDiagramSemanticClassesAndCustomClasses(t *testing.T) {
 	}
 }
 
+func TestHoistStyleFonts_PrefixOverlapAndColonWhitespace(t *testing.T) {
+	t.Parallel()
+
+	fonts := newDiagramFontRegistry()
+	css := `@font-face{font-family:myfont;src:url(data:font/woff2;base64,AAA)}` +
+		`@font-face{font-family:myfont-bold;src:url(data:font/woff2;base64,BBB)}` +
+		`.a{font-family:myfont-bold;}` +
+		`.b{font-family: "myfont", sans-serif;}` +
+		`.c{font-family: myfont-bold, 'myfont';}` +
+		`.d{--my-font-family:myfont;}`
+
+	got := hoistStyleFonts(css, fonts, "")
+	if strings.Contains(got, "@font-face") {
+		t.Fatalf("hoistStyleFonts() left @font-face in SVG style:\n%s", got)
+	}
+
+	for _, want := range []string{
+		`.a{font-family:braid-d2-font-custom-2;}`,
+		`.b{font-family: braid-d2-font-custom-1, sans-serif;}`,
+		`.c{font-family: braid-d2-font-custom-2, braid-d2-font-custom-1;}`,
+		`.d{--my-font-family:myfont;}`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("hoistStyleFonts() missing %q\ngot:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "braid-d2-font-custom-1-bold") {
+		t.Errorf("hoistStyleFonts() corrupted prefix-overlapping font name:\n%s", got)
+	}
+}
+
 func collectHTMLIDs(t *testing.T, markup string) []string {
 	t.Helper()
 

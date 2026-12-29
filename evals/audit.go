@@ -279,7 +279,9 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 			nextPreDepth := preDepth
 			switch tag {
 			case "svg":
-				if !nextInPopover && svgDepth == 0 {
+				// Exclude decorative legend swatches (e.g. line-chart dash keys) so
+				// SVGCount tracks real diagrams and charts 1:1.
+				if !nextInPopover && svgDepth == 0 && !hasClass(n, "braid-chart-line-swatch") {
 					res.SVGCount++
 				}
 				nextSVGDepth++

@@ -1089,7 +1089,7 @@ func hoistStyleFonts(css string, fonts *diagramFontRegistry, corpus string) stri
 
 	var out strings.Builder
 	out.Grow(len(css))
-	var replacements []string
+	var rename map[string]string
 
 	rest := css
 	for {
@@ -1120,11 +1120,10 @@ func hoistStyleFonts(css string, fonts *diagramFontRegistry, corpus string) stri
 		} else {
 			sharedFamily := fonts.register(origFamily, uri, corpus)
 			if origFamily != sharedFamily {
-				replacements = append(replacements,
-					`font-family:"`+origFamily+`"`, `font-family:`+sharedFamily,
-					`font-family:'`+origFamily+`'`, `font-family:`+sharedFamily,
-					`font-family:`+origFamily, `font-family:`+sharedFamily,
-				)
+				if rename == nil {
+					rename = make(map[string]string)
+				}
+				rename[origFamily] = sharedFamily
 			}
 		}
 
@@ -1132,10 +1131,156 @@ func hoistStyleFonts(css string, fonts *diagramFontRegistry, corpus string) stri
 	}
 
 	result := out.String()
-	if len(replacements) > 0 {
-		result = strings.NewReplacer(replacements...).Replace(result)
+	if len(rename) > 0 {
+		result = rewriteFontFamilyDecls(result, rename)
 	}
 	return result
+}
+
+// rewriteFontFamilyDecls replaces exact font-family tokens matching keys in rename
+// while respecting CSS quotes, optional colon whitespace, comma-separated fallback
+// lists, and identifier boundaries (preventing prefix-overlap corruption).
+func rewriteFontFamilyDecls(css string, rename map[string]string) string {
+	const prop = "font-family"
+	var out strings.Builder
+	out.Grow(len(css))
+
+	n := len(css)
+	i := 0
+	var quote byte
+
+	for i < n {
+		c := css[i]
+		if quote != 0 {
+			out.WriteByte(c)
+			if c == '\\' && i+1 < n {
+				i++
+				out.WriteByte(css[i])
+			} else if c == quote {
+				quote = 0
+			}
+			i++
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+			out.WriteByte(c)
+			i++
+			continue
+		}
+
+		if i+len(prop) <= n &&
+			(i == 0 || !isCSSIdentByte(css[i-1])) &&
+			strings.EqualFold(css[i:i+len(prop)], prop) {
+			j := i + len(prop)
+			for j < n && isCSSSpaceByte(css[j]) {
+				j++
+			}
+			if j < n && css[j] == ':' {
+				// Copy "font-family<ws>:" verbatim.
+				out.WriteString(css[i : j+1])
+				valStart := j + 1
+				valEnd := scanCSSDeclValueEnd(css, valStart)
+				out.WriteString(rewriteFontFamilyValue(css[valStart:valEnd], rename))
+				i = valEnd
+				continue
+			}
+		}
+
+		out.WriteByte(c)
+		i++
+	}
+	return out.String()
+}
+
+func scanCSSDeclValueEnd(css string, start int) int {
+	var quote byte
+	for i := start; i < len(css); i++ {
+		c := css[i]
+		if quote != 0 {
+			if c == '\\' && i+1 < len(css) {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case ';', '}':
+			return i
+		}
+	}
+	return len(css)
+}
+
+func rewriteFontFamilyValue(val string, rename map[string]string) string {
+	var out strings.Builder
+	out.Grow(len(val))
+
+	start := 0
+	var quote byte
+	flush := func(seg string) {
+		lead := 0
+		for lead < len(seg) && isCSSSpaceByte(seg[lead]) {
+			lead++
+		}
+		trail := len(seg)
+		for trail > lead && isCSSSpaceByte(seg[trail-1]) {
+			trail--
+		}
+		token := seg[lead:trail]
+		unquoted := unquoteCSSFontToken(token)
+		if shared, ok := rename[unquoted]; ok {
+			out.WriteString(seg[:lead])
+			out.WriteString(shared)
+			out.WriteString(seg[trail:])
+			return
+		}
+		out.WriteString(seg)
+	}
+
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		if quote != 0 {
+			if c == '\\' && i+1 < len(val) {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case ',':
+			flush(val[start:i])
+			out.WriteByte(',')
+			start = i + 1
+		}
+	}
+	flush(val[start:])
+	return out.String()
+}
+
+func unquoteCSSFontToken(token string) string {
+	if len(token) >= 2 && ((token[0] == '"' && token[len(token)-1] == '"') || (token[0] == '\'' && token[len(token)-1] == '\'')) {
+		return token[1 : len(token)-1]
+	}
+	return token
+}
+
+func isCSSIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+}
+
+func isCSSSpaceByte(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
 }
 
 func parseFontFaceRule(body string) (family, uri string, ok bool) {

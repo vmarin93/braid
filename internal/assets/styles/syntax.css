@@ -1,4 +1,36 @@
 @layer syntax {
+  /* Shared warm-espresso dark IDE code chrome used by snippet, transform, and scenario */
+  .braid-code-shell {
+    color-scheme: only dark;
+    background-color: var(--color-surface-code);
+    color: var(--color-code-text);
+  }
+
+  .braid-code-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    background-color: color-mix(in oklab, var(--color-accent) 12%, var(--color-code-header));
+    border-block-end: 1px solid var(--color-code-border);
+  }
+
+  .braid-code-path {
+    color: var(--color-code-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .braid-code-lines {
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface-code);
+    border: 1px solid var(--color-code-border);
+    color: var(--color-code-text);
+    font-family: var(--font-mono);
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+
   pre.chroma {
     color-scheme: only dark;
     margin: 0;
@@ -6,8 +38,8 @@
     background-color: var(--color-surface-code);
     color: var(--color-code-text);
     font-family: var(--font-mono);
-    font-size: 0.84rem;
-    line-height: 1.6;
+    font-size: var(--code-font-size, 0.84rem);
+    line-height: var(--code-line-height, 1.6);
     tab-size: 4;
     overflow-x: auto;
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
@@ -26,16 +58,7 @@
   }
 
   .braid-code-inline pre.chroma {
-    padding-inline: var(--space-4);
-  }
-
-  .braid-transform-code pre.chroma {
-    font-size: 0.78rem;
-    line-height: 1.5;
-  }
-
-  .braid-transform-code.braid-code-inline pre.chroma {
-    padding-inline: var(--space-3);
+    padding-inline: var(--code-inline-pad, var(--space-4));
   }
 
   pre.chroma code {
@@ -142,8 +165,13 @@
   }
 
   @media print {
+    .braid-code-shell,
     pre.chroma {
       color-scheme: only light;
+    }
+
+    .braid-code-bar {
+      background-color: var(--color-code-header);
     }
   }
 }

@@ -179,11 +179,11 @@ var scenarioTmpl = template.Must(template.New("scenario").Parse(
 		`</div>` +
 		`{{- end -}}` +
 		`{{- if .Code -}}` +
-		`<div class="braid-scenario-code-wrap">` +
+		`<div class="braid-scenario-code-wrap braid-code-shell">` +
 		`{{- if .Path -}}` +
-		`<div class="braid-scenario-code-meta">` +
-		`<code class="braid-scenario-path">{{ .Path }}</code>` +
-		`<span class="braid-scenario-lines">{{ .LineBadge }}</span>` +
+		`<div class="braid-scenario-code-meta braid-code-bar">` +
+		`<code class="braid-scenario-path braid-code-path">{{ .Path }}</code>` +
+		`<span class="braid-scenario-lines braid-code-lines">{{ .LineBadge }}</span>` +
 		`</div>` +
 		`{{- end -}}` +
 		`<div class="braid-scenario-code braid-code-frame{{ if not .Numbered }} braid-code-inline{{ end }}">{{ .Code }}</div>` +
@@ -334,7 +334,7 @@ func renderScenarioPanel(
 	}
 
 	if sc.Chart != nil {
-		chartHTML, err := RenderChart(sc.Chart.ToChartBlock())
+		chartHTML, err := RenderChart(sc.Chart)
 		if err != nil {
 			return scenarioPanelView{}, nil, fmt.Errorf("render scenario #%d chart: %w", slot, err)
 		}
@@ -357,36 +357,26 @@ func renderScenarioPanel(
 		view.Table = tblView
 	}
 
-	switch {
-	case sc.IsSnippetBacked():
-		prefix := fmt.Sprintf("scenario #%d (%s): snippet: ", slot, label)
-		resolved, valErr, err := resolveAndHighlightSnippet(
+	if sc.IsSnippetBacked() || sc.HasCode() {
+		panel, valErrs, err := renderCodeOrSnippet(
 			block.BlockMeta,
 			block.BlockType(),
-			prefix,
+			fmt.Sprintf("scenario #%d (%s): snippet: ", slot, label),
 			fmt.Sprintf("scenario #%d snippet", slot),
+			fmt.Sprintf("scenario #%d code", slot),
 			label,
-			*sc.Snippet,
+			sc.Snippet,
+			sc.Code,
+			sc.Lang,
 			reader,
 		)
-		if err != nil {
-			return scenarioPanelView{}, nil, err
+		if err != nil || len(valErrs) > 0 {
+			return scenarioPanelView{}, valErrs, err
 		}
-		if valErr != nil {
-			return scenarioPanelView{}, []spec.ValidationError{*valErr}, nil
-		}
-		view.Path = resolved.Path
-		view.LineBadge = resolved.LineBadge
-		view.Numbered = true
-		view.Code = resolved.Code
-
-	case sc.HasCode():
-		highlighted, err := highlightInlineCode(sc.Code, sc.Lang, label+" code example")
-		if err != nil {
-			return scenarioPanelView{}, nil, fmt.Errorf("highlight scenario #%d code: %w", slot, err)
-		}
-		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
-		view.Code = template.HTML(highlighted)
+		view.Path = panel.Path
+		view.LineBadge = panel.LineBadge
+		view.Numbered = panel.Numbered
+		view.Code = panel.Code
 	}
 
 	return view, nil, nil

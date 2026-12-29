@@ -130,3 +130,12 @@
     }
   }
 }
+
+@layer utilities {
+  @media print {
+    .braid-table-wrap {
+      max-block-size: none;
+      overflow: visible;
+    }
+  }
+}

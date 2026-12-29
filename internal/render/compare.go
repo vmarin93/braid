@@ -6,9 +6,6 @@ import (
 	"html/template"
 	"strings"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
-
 	"github.com/vmarin93/braid/internal/spec"
 )
 
@@ -161,74 +158,40 @@ func renderCompareSide(
 	}
 	subtitle := strings.TrimSpace(side.Subtitle)
 
+	var snippet *spec.SnippetRef
 	if side.IsFileBacked() {
-		ref := spec.SnippetRef{
+		snippet = &spec.SnippetRef{
 			File:      side.File,
 			Lines:     side.Lines,
 			Highlight: side.Highlight,
 			StartLine: side.StartLine,
 			EndLine:   side.EndLine,
 		}
-		resolved, valErr, err := resolveAndHighlightSnippet(
-			meta,
-			blockType,
-			variant+": ",
-			"compare "+variant+" snippet",
-			title,
-			ref,
-			reader,
-		)
-		if err != nil {
-			return compareSideView{}, nil, err
-		}
-		if valErr != nil {
-			return compareSideView{}, []spec.ValidationError{*valErr}, nil
-		}
-
-		return compareSideView{
-			Variant:   variant,
-			Title:     title,
-			Subtitle:  subtitle,
-			Path:      resolved.Path,
-			LineBadge: resolved.LineBadge,
-			Numbered:  true,
-			Code:      resolved.Code,
-		}, nil, nil
 	}
 
-	ariaLabel := title + " code example"
-	highlighted, err := highlightInlineCode(side.Code, side.Lang, ariaLabel)
-	if err != nil {
-		return compareSideView{}, nil, fmt.Errorf("highlight compare %s code: %w", variant, err)
+	panel, valErrs, err := renderCodeOrSnippet(
+		meta,
+		blockType,
+		variant+": ",
+		"compare "+variant+" snippet",
+		"compare "+variant+" code",
+		title,
+		snippet,
+		side.Code,
+		side.Lang,
+		reader,
+	)
+	if err != nil || len(valErrs) > 0 {
+		return compareSideView{}, valErrs, err
 	}
 
 	return compareSideView{
-		Variant:  variant,
-		Title:    title,
-		Subtitle: subtitle,
-		Numbered: false,
-		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
-		Code: template.HTML(highlighted),
+		Variant:   variant,
+		Title:     title,
+		Subtitle:  subtitle,
+		Path:      panel.Path,
+		LineBadge: panel.LineBadge,
+		Numbered:  panel.Numbered,
+		Code:      panel.Code,
 	}, nil, nil
-}
-
-func highlightInlineCode(content, lang, ariaLabel string) (string, error) {
-	var lexer chroma.Lexer
-	if trimmed := strings.TrimSpace(lang); trimmed != "" {
-		lexer = lexers.Get(trimmed)
-	}
-
-	// Strip a single trailing newline (standard for YAML block scalars) so inline
-	// comparison panels do not emit a blank trailing line at the bottom.
-	normalized := strings.TrimSuffix(content, "\n")
-	normalized = strings.TrimSuffix(normalized, "\r")
-
-	highlighted, err := highlightWithLexer(normalized, lexer, codeFormatOptions{
-		ariaLabel: ariaLabel,
-		ensureLF:  true,
-	})
-	if err != nil {
-		return "", fmt.Errorf("highlight inline code (%q): %w", lang, err)
-	}
-	return highlighted, nil
 }

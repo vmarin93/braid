@@ -96,11 +96,11 @@ func TestRenderSnippetExpandedWithHighlights(t *testing.T) {
 	out := string(gotHTML)
 
 	for _, want := range []string{
-		`<figure class="braid-snippet">`,
-		`<figcaption class="braid-snippet-header">`,
+		`<figure class="braid-snippet braid-code-shell">`,
+		`<figcaption class="braid-snippet-header braid-code-bar">`,
 		`<span class="braid-snippet-title">Per-line discount-before-tax loop</span>`,
-		`<code class="braid-snippet-path">testdata/sample-src/invoice.go</code>`,
-		`<span class="braid-snippet-lines">L54–58</span>`,
+		`<code class="braid-snippet-path braid-code-path">testdata/sample-src/invoice.go</code>`,
+		`<span class="braid-snippet-lines braid-code-lines">L54–58</span>`,
 		`<pre class="chroma" role="region" aria-label="Per-line discount-before-tax loop (testdata/sample-src/invoice.go, lines 54-58)" tabindex="0"><code>`,
 		`<span class="line"><span class="ln">54</span>`,
 		`<span class="line hl"><span class="ln">55</span>`,
@@ -168,10 +168,10 @@ func TestRenderSnippetCollapsedSingleLine(t *testing.T) {
 
 	out := string(gotHTML)
 	for _, want := range []string{
-		`<details class="braid-snippet braid-snippet-collapsible">`,
-		`<summary class="braid-snippet-header">`,
+		`<details class="braid-snippet braid-code-shell braid-snippet-collapsible">`,
+		`<summary class="braid-snippet-header braid-code-bar">`,
 		`<span class="braid-snippet-title">Half-up rounding formula</span>`,
-		`<span class="braid-snippet-lines">L80</span>`,
+		`<span class="braid-snippet-lines braid-code-lines">L80</span>`,
 		`aria-label="Half-up rounding formula (src/math.go, line 80)"`,
 		`<span class="line hl"><span class="ln">80</span>`,
 		`</details>`,
@@ -236,7 +236,7 @@ func TestRenderSnippetUntitledAndFallbackLexerEscaping(t *testing.T) {
 
 	for _, want := range []string{
 		`aria-label="Code snippet: notes/quirk&#34;&lt;b&gt;.unknownext, lines 10-11"`,
-		`<code class="braid-snippet-path">notes/quirk&#34;&lt;b&gt;.unknownext</code>`,
+		`<code class="braid-snippet-path braid-code-path">notes/quirk&#34;&lt;b&gt;.unknownext</code>`,
 		`<span class="line hl"><span class="ln">10</span>`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`,
 	} {

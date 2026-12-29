@@ -1173,7 +1173,7 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 							{
 								Label: "Split",
 								Body:  "Shares costs evenly.",
-								Chart: &spec.ScenarioChart{
+								Chart: &spec.ChartBlock{
 									Type:  spec.ChartTypeDonut,
 									Items: []spec.ChartItem{{Label: "Alex", Value: new(5.0)}, {Label: "Maya", Value: new(5.0)}},
 								},
@@ -1393,6 +1393,74 @@ func TestRender_MultipleScenariosUseDistinctRadioGroupsAndResolveSnippets(t *tes
 	for _, want := range []string{`name="braid-scen-1"`, `name="braid-scen-2"`, `testdata/sample-src/invoice.go`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("HTML missing %q", want)
+		}
+	}
+}
+
+func TestRender_ScenarioWithEmbeddedSVGCharts(t *testing.T) {
+	t.Parallel()
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{Title: "Scenario SVG Charts"},
+		IntroNodes: []spec.Node{
+			&spec.ScenarioBlock{
+				BlockIndex: 1,
+				SourceLine: 4,
+				Title:      "Scaling Modes",
+				Scenarios: []spec.ScenarioItem{
+					{
+						Label: "Backoff",
+						Chart: &spec.ChartBlock{
+							Type:  spec.ChartTypeLine,
+							Title: "Retry Delay",
+							Unit:  "s",
+							X:     []string{"1", "2", "3"},
+							Series: []spec.ChartSeries{
+								{Label: "Base", Values: []*float64{new(1.0), new(2.0), new(4.0)}},
+								{Label: "Jitter", Values: []*float64{new(1.2), new(2.5), new(5.1)}},
+							},
+						},
+					},
+					{
+						Label: "Tokens",
+						Chart: &spec.ChartBlock{
+							Type:  spec.ChartTypeGroupedBar,
+							Title: "Arm Comparison",
+							X:     []string{"Small", "Medium"},
+							Series: []spec.ChartSeries{
+								{Label: "Baseline", Values: []*float64{new(9000.0), new(12000.0)}},
+								{Label: "Braid", Values: []*float64{new(2200.0), new(3000.0)}},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, nil)
+	if err != nil || len(valErrs) > 0 {
+		t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+	}
+	assertValidZeroJSHTML(t, res.HTML)
+
+	out := string(res.HTML)
+	head, _, ok := strings.Cut(out, "<body>")
+	if !ok {
+		t.Fatal("rendered HTML missing <body>")
+	}
+	for _, want := range []string{".braid-scenario-frame{", ".braid-chart-svg{"} {
+		if !strings.Contains(head, want) {
+			t.Errorf("<head> missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		`class="braid-chart-svg-wrap" tabindex="0"`,
+		`class="braid-chart-line-swatch"`,
+		`class="braid-chart-bar-rect"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("body missing %q", want)
 		}
 	}
 }

@@ -351,199 +351,176 @@ func (s *renderState) renderSection(nodes []spec.Node, filterGroup string) (rend
 }
 
 func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSeverity, error) {
+	var (
+		frag       template.HTML
+		calloutSev spec.CalloutSeverity
+		err        error
+	)
+
 	switch b := node.(type) {
 	case nil:
 		return "", "", errors.New("render document: node is nil")
 	case *spec.MarkdownBlock:
-		frag, err := RenderMarkdown(b)
-		if err != nil {
-			return "", "", err
-		}
-		if frag != "" {
-			s.usedFeatures |= assets.FeatureProse
-			if strings.Contains(string(frag), chromaPrePrefix) {
-				s.usedFeatures |= assets.FeatureSyntax
-			}
-		}
-		return frag, "", nil
+		frag, err = RenderMarkdown(b)
 	case *spec.DiagramBlock:
 		s.diagramNum++
-		frag, blockErrs, err := renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false, "")
-		if err != nil {
-			return "", "", err
-		}
-		for _, e := range blockErrs {
-			s.valErrs.Add(e)
-		}
-		if len(blockErrs) == 0 {
-			s.blockCount++
-			s.diagramCount++
-			s.usedFeatures |= assets.FeatureDiagram
-			collectElementIDs(string(frag), s.emittedIDs)
-		}
-		return frag, "", nil
-	case *spec.ChartBlock:
-		frag, err := RenderChart(b)
-		if err != nil {
-			return "", "", err
-		}
-		s.blockCount++
-		s.usedFeatures |= assets.FeatureChart
-		return frag, "", nil
-	case *spec.CardsBlock:
-		frag, err := RenderCards(b)
-		if err != nil {
-			return "", "", err
-		}
-		s.blockCount++
-		s.usedFeatures |= assets.FeatureCards
-		return frag, "", nil
-	case *spec.StepsBlock:
-		frag, err := RenderSteps(b)
-		if err != nil {
-			return "", "", err
-		}
-		s.blockCount++
-		s.usedFeatures |= assets.FeatureSteps
-		return frag, "", nil
-	case *spec.CalloutBlock:
-		frag, err := RenderCallout(b)
-		if err != nil {
-			return "", "", err
-		}
-		s.blockCount++
-		s.usedFeatures |= assets.FeatureCallout | assets.FeatureProse
-		if strings.Contains(string(frag), chromaPrePrefix) {
-			s.usedFeatures |= assets.FeatureSyntax
-		}
-		return frag, b.Severity, nil
-	case *spec.SnippetBlock:
-		frag, blockErrs, err := RenderSnippet(b, s.reader)
-		if err != nil {
-			return "", "", err
-		}
-		for _, e := range blockErrs {
-			s.valErrs.Add(e)
-		}
-		if len(blockErrs) == 0 {
-			s.blockCount++
-			s.snippetCount++
-			s.usedFeatures |= assets.FeatureSnippet | assets.FeatureSyntax
-		}
-		return frag, "", nil
-	case *spec.CompareBlock:
-		frag, blockErrs, err := RenderCompare(b, s.reader)
-		if err != nil {
-			return "", "", err
-		}
-		for _, e := range blockErrs {
-			s.valErrs.Add(e)
-		}
-		if len(blockErrs) == 0 {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureCompare | assets.FeatureSyntax
-			if b.Before.IsFileBacked() {
-				s.snippetCount++
+		var blockErrs []spec.ValidationError
+		frag, blockErrs, err = renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false, "")
+		if err == nil {
+			for _, e := range blockErrs {
+				s.valErrs.Add(e)
 			}
-			if b.After.IsFileBacked() {
-				s.snippetCount++
-			}
-		}
-		return frag, "", nil
-	case *spec.AccordionBlock:
-		frag, err := RenderAccordion(b)
-		if err != nil {
-			return "", "", err
-		}
-		s.blockCount++
-		s.usedFeatures |= assets.FeatureAccordion | assets.FeatureProse
-		if strings.Contains(string(frag), chromaPrePrefix) {
-			s.usedFeatures |= assets.FeatureSyntax
-		}
-		return frag, "", nil
-	case *spec.SchemaBlock:
-		frag, hasERD, blockErrs, err := renderSchema(s.ctx, b, &s.diagramNum, s.diagramFonts, false)
-		if err != nil {
-			return "", "", err
-		}
-		for _, e := range blockErrs {
-			s.valErrs.Add(e)
-		}
-		if len(blockErrs) == 0 {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureSchema
-			if hasERD {
+			if len(blockErrs) == 0 {
+				s.blockCount++
 				s.diagramCount++
 				s.usedFeatures |= assets.FeatureDiagram
 				collectElementIDs(string(frag), s.emittedIDs)
 			}
-			if strings.TrimSpace(b.Note) != "" {
-				s.usedFeatures |= assets.FeatureProse
-				if strings.Contains(string(frag), chromaPrePrefix) {
-					s.usedFeatures |= assets.FeatureSyntax
-				}
+		}
+	case *spec.ChartBlock:
+		frag, err = RenderChart(b)
+		if err == nil {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureChart
+		}
+	case *spec.CardsBlock:
+		frag, err = RenderCards(b)
+		if err == nil {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureCards
+		}
+	case *spec.StepsBlock:
+		frag, err = RenderSteps(b)
+		if err == nil {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureSteps
+		}
+	case *spec.CalloutBlock:
+		frag, err = RenderCallout(b)
+		if err == nil {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureCallout
+			calloutSev = b.Severity
+		}
+	case *spec.SnippetBlock:
+		var blockErrs []spec.ValidationError
+		frag, blockErrs, err = RenderSnippet(b, s.reader)
+		if err == nil {
+			for _, e := range blockErrs {
+				s.valErrs.Add(e)
+			}
+			if len(blockErrs) == 0 {
+				s.blockCount++
+				s.snippetCount++
+				s.usedFeatures |= assets.FeatureSnippet
 			}
 		}
-		return frag, "", nil
-	case *spec.TransformBlock:
-		frag, blockErrs, err := RenderTransform(b, s.reader)
-		if err != nil {
-			return "", "", err
-		}
-		for _, e := range blockErrs {
-			s.valErrs.Add(e)
-		}
-		if len(blockErrs) == 0 {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureTransform
-			for _, st := range b.Stages {
-				if st.IsSnippetBacked() {
+	case *spec.CompareBlock:
+		var blockErrs []spec.ValidationError
+		frag, blockErrs, err = RenderCompare(b, s.reader)
+		if err == nil {
+			for _, e := range blockErrs {
+				s.valErrs.Add(e)
+			}
+			if len(blockErrs) == 0 {
+				s.blockCount++
+				s.usedFeatures |= assets.FeatureCompare
+				if b.Before.IsFileBacked() {
+					s.snippetCount++
+				}
+				if b.After.IsFileBacked() {
 					s.snippetCount++
 				}
 			}
-			if strings.TrimSpace(b.Note) != "" {
-				s.usedFeatures |= assets.FeatureProse
+		}
+	case *spec.AccordionBlock:
+		frag, err = RenderAccordion(b)
+		if err == nil {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureAccordion
+		}
+	case *spec.SchemaBlock:
+		var hasERD bool
+		var blockErrs []spec.ValidationError
+		frag, hasERD, blockErrs, err = renderSchema(s.ctx, b, &s.diagramNum, s.diagramFonts, false)
+		if err == nil {
+			for _, e := range blockErrs {
+				s.valErrs.Add(e)
 			}
-			if strings.Contains(string(frag), chromaPrePrefix) {
-				s.usedFeatures |= assets.FeatureSyntax
+			if len(blockErrs) == 0 {
+				s.blockCount++
+				s.usedFeatures |= assets.FeatureSchema
+				if hasERD {
+					s.diagramCount++
+					collectElementIDs(string(frag), s.emittedIDs)
+				}
 			}
 		}
-		return frag, "", nil
+	case *spec.TransformBlock:
+		var blockErrs []spec.ValidationError
+		frag, blockErrs, err = RenderTransform(b, s.reader)
+		if err == nil {
+			for _, e := range blockErrs {
+				s.valErrs.Add(e)
+			}
+			if len(blockErrs) == 0 {
+				s.blockCount++
+				s.usedFeatures |= assets.FeatureTransform
+				for _, st := range b.Stages {
+					if st.IsSnippetBacked() {
+						s.snippetCount++
+					}
+				}
+			}
+		}
 	case *spec.ScenarioBlock:
 		s.scenarioNum++
-		frag, blockErrs, err := RenderScenario(b, s.scenarioNum, s.reader)
-		if err != nil {
-			return "", "", err
-		}
-		for _, e := range blockErrs {
-			s.valErrs.Add(e)
-		}
-		if len(blockErrs) == 0 {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureScenario
-			hasProse := strings.TrimSpace(b.Note) != ""
-			for _, sc := range b.Scenarios {
-				if sc.IsSnippetBacked() {
-					s.snippetCount++
-				}
-				if sc.Chart != nil {
-					s.usedFeatures |= assets.FeatureChart
-				}
-				if strings.TrimSpace(sc.Body) != "" {
-					hasProse = true
+		var blockErrs []spec.ValidationError
+		frag, blockErrs, err = RenderScenario(b, s.scenarioNum, s.reader)
+		if err == nil {
+			for _, e := range blockErrs {
+				s.valErrs.Add(e)
+			}
+			if len(blockErrs) == 0 {
+				s.blockCount++
+				s.usedFeatures |= assets.FeatureScenario
+				for _, sc := range b.Scenarios {
+					if sc.IsSnippetBacked() {
+						s.snippetCount++
+					}
 				}
 			}
-			if hasProse {
-				s.usedFeatures |= assets.FeatureProse
-			}
-			if strings.Contains(string(frag), chromaPrePrefix) {
-				s.usedFeatures |= assets.FeatureSyntax
-			}
 		}
-		return frag, "", nil
 	default:
 		return "", "", fmt.Errorf("render document: unsupported node type %T", node)
 	}
+
+	if err != nil {
+		return "", "", err
+	}
+	if frag != "" {
+		s.usedFeatures |= detectNestedFeatures(string(frag))
+	}
+	return frag, calloutSev, nil
+}
+
+// detectNestedFeatures inspects compiler-emitted HTML markers so nested prose,
+// code, charts, or diagrams always pull in their required CSS partials.
+func detectNestedFeatures(frag string) assets.StyleFeature {
+	var features assets.StyleFeature
+	if strings.Contains(frag, chromaPrePrefix) {
+		features |= assets.FeatureSyntax
+	}
+	if strings.Contains(frag, `class="braid-prose`) {
+		features |= assets.FeatureProse
+	}
+	if strings.Contains(frag, `<figure class="braid-chart `) {
+		features |= assets.FeatureChart
+	}
+	if strings.Contains(frag, `<figure class="braid-diagram`) {
+		features |= assets.FeatureDiagram
+	}
+	return features
 }
 
 func resolveAccentColor(raw spec.AccentColor) (spec.AccentColor, error) {

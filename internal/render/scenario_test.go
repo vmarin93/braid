@@ -76,7 +76,7 @@ func TestRenderScenario_AllViewsAndConsistentChipHues(t *testing.T) {
 				Tone:   spec.MetricToneDanger,
 				Title:  "Reserving ahead creates debt",
 				Gauge:  &spec.ScenarioGauge{Value: &v2, Note: "wait 1.0s"},
-				Chart: &spec.ScenarioChart{
+				Chart: &spec.ChartBlock{
 					Type: spec.ChartTypeStackedBar,
 					Unit: "£",
 					Items: []spec.ChartItem{
@@ -139,8 +139,8 @@ func TestRenderScenario_AllViewsAndConsistentChipHues(t *testing.T) {
 		`<span class="braid-scenario-chip" data-chip-hue="blue">Alex</span>`,
 		`<span class="braid-scenario-chip" data-chip-hue="violet">Maya</span>`,
 		`<span class="braid-scenario-chip" data-chip-hue="teal">Shared</span>`,
-		`<code class="braid-scenario-path">internal/limiter.go</code>`,
-		`<span class="braid-scenario-lines">L12–14</span>`,
+		`<code class="braid-scenario-path braid-code-path">internal/limiter.go</code>`,
+		`<span class="braid-scenario-lines braid-code-lines">L12–14</span>`,
 		`<div class="braid-prose braid-scenario-note"><p>Based on <code>limiter_test.go</code>.</p></div>`,
 	}
 	for _, want := range mustContain {
@@ -410,7 +410,7 @@ func TestRenderScenario_GaugeAndTableBoundaryEdgeCases(t *testing.T) {
 			Scenarios: []spec.ScenarioItem{
 				{
 					Label: "Linear",
-					Chart: &spec.ScenarioChart{
+					Chart: &spec.ChartBlock{
 						Type:   spec.ChartTypeLine,
 						Title:  "Retry Curve",
 						Unit:   "s",
@@ -423,7 +423,7 @@ func TestRenderScenario_GaugeAndTableBoundaryEdgeCases(t *testing.T) {
 				},
 				{
 					Label: "Exponential",
-					Chart: &spec.ScenarioChart{
+					Chart: &spec.ChartBlock{
 						Type: spec.ChartTypeLine,
 						Unit: "s",
 						X:    []string{"1", "2", "3"},

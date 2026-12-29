@@ -162,6 +162,27 @@ func renderSchema(
 	if hasERD {
 		var d2Buf strings.Builder
 		d2Buf.WriteString("direction: right\n")
+		var needsLogClass, needsQueueClass bool
+		for _, tv := range tableViews {
+			switch tv.Role {
+			case spec.SchemaTableRoleLog:
+				needsLogClass = true
+			case spec.SchemaTableRoleQueue:
+				needsQueueClass = true
+			case spec.SchemaTableRoleDomain, spec.SchemaTableRoleJoin, spec.SchemaTableRoleLookup, spec.SchemaTableRoleAuth:
+				// Handled by built-in D2 classes in builtinD2Prelude.
+			}
+		}
+		if needsLogClass || needsQueueClass {
+			d2Buf.WriteString("classes: {\n")
+			if needsLogClass {
+				d2Buf.WriteString("  schema-log: { style.border-radius: 8 }\n")
+			}
+			if needsQueueClass {
+				d2Buf.WriteString("  schema-queue: { style.border-radius: 8 }\n")
+			}
+			d2Buf.WriteString("}\n")
+		}
 		for i, tv := range tableViews {
 			label := quoteD2Lines(tv.Name)
 			// Synthetic IDs (t0, t1, ...) ensure table names can never collide with
@@ -272,10 +293,10 @@ func schemaRoleD2Class(role spec.SchemaTableRole) string {
 		return "entry"
 	case spec.SchemaTableRoleLookup:
 		return "aux"
-	case spec.SchemaTableRoleQueue:
-		return "external"
 	case spec.SchemaTableRoleLog:
-		return ""
+		return "schema-log"
+	case spec.SchemaTableRoleQueue:
+		return "schema-queue"
 	default:
 		return ""
 	}

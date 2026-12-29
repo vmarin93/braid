@@ -93,8 +93,8 @@ func TestRenderTransform_RowsInlineCodeAndSnippet(t *testing.T) {
 		`<del class="braid-transform-del">Unavailable</del>`,
 		`<footer class="braid-transform-stage-note">Parsed from <code>tests/fixtures/tesco.eml</code>.</footer>`,
 		`class="braid-transform-code braid-code-frame braid-code-inline"`,
-		`<code class="braid-transform-path">internal/parse.go</code>`,
-		`<span class="braid-transform-lines">L10–12</span>`,
+		`<code class="braid-transform-path braid-code-path">internal/parse.go</code>`,
+		`<span class="braid-transform-lines braid-code-lines">L10–12</span>`,
 		`class="line hl"`,
 		`<div class="braid-prose braid-transform-note"><p>Based on <code>tests/unit/test_receipt_data.py</code>.</p>`,
 	}

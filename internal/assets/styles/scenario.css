@@ -580,17 +580,7 @@
     --chip-text: var(--hue-cyan-strong);
   }
 
-  /* Inline code pills inside scenario inline-Markdown surfaces (reset inside chips) */
-  :where(.braid-scenario-gauge-note, .braid-scenario-readout-detail, .braid-scenario-table) code {
-    padding: 0.08rem 0.32rem;
-    border-radius: 0.28rem;
-    background-color: var(--color-accent-soft);
-    border: 1px solid color-mix(in oklab, var(--color-accent-border) 55%, var(--color-border));
-    color: var(--color-accent-hover);
-    font-size: 0.875em;
-    overflow-wrap: anywhere;
-  }
-
+  /* Reset shared inline-code pill styling inside categorical chips */
   .braid-scenario-chip code {
     padding: 0;
     border: 0;
@@ -599,43 +589,24 @@
     font-size: 0.92em;
   }
 
-  /* Code / snippet panel inside a scenario (uniform warm-espresso dark IDE surface) */
+  /* Code / snippet panel inside a scenario (dark IDE surface inherited from .braid-code-shell) */
   .braid-scenario-code-wrap {
-    color-scheme: only dark;
     border: 1px solid var(--color-code-border);
     border-radius: var(--radius-sm);
-    background-color: var(--color-surface-code);
-    color: var(--color-code-text);
     overflow: clip;
   }
 
   .braid-scenario-code-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
     padding: 0.38rem 0.8rem;
-    background-color: color-mix(in oklab, var(--color-accent) 12%, var(--color-code-header));
-    border-block-end: 1px solid var(--color-code-border);
   }
 
   .braid-scenario-path {
     font-size: 0.74rem;
-    color: var(--color-code-muted);
-    overflow-wrap: anywhere;
   }
 
   .braid-scenario-lines {
     padding: 0.06rem 0.42rem;
-    border-radius: var(--radius-sm);
-    background-color: var(--color-surface-code);
-    border: 1px solid var(--color-code-border);
-    color: var(--color-code-text);
-    font-family: var(--font-mono);
     font-size: 0.7rem;
-    font-weight: 650;
-    font-variant-numeric: tabular-nums;
   }
 
   .braid-scenario-code {
@@ -687,12 +658,9 @@
       display: none;
     }
 
-    .braid-scenario-code-wrap {
-      color-scheme: only light;
-    }
-
-    .braid-scenario-code-meta {
-      background-color: var(--color-code-header);
+    .braid-scenario-table-wrap {
+      max-block-size: none;
+      overflow: visible;
     }
 
     .braid-scenario-panel {

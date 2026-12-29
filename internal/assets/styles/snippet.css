@@ -1,24 +1,15 @@
 @layer components {
-  /* Code snippets & collapsible <details> (uniform warm-espresso dark IDE surface) */
+  /* Code snippets & collapsible <details> (dark IDE surface inherited from .braid-code-shell) */
   .braid-snippet {
-    color-scheme: only dark;
-    background-color: var(--color-surface-code);
     border: 1px solid var(--color-code-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
-    color: var(--color-code-text);
     overflow: hidden;
   }
 
   .braid-snippet-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-3) var(--space-4);
-    background-color: color-mix(in oklab, var(--color-accent) 12%, var(--color-code-header));
-    border-block-end: 1px solid var(--color-code-border);
     font-size: 0.85rem;
   }
 
@@ -39,20 +30,11 @@
 
   .braid-snippet-path {
     font-size: 0.78rem;
-    color: var(--color-code-muted);
-    overflow-wrap: anywhere;
   }
 
   .braid-snippet-lines {
     padding: 0.1rem 0.45rem;
-    border-radius: var(--radius-sm);
-    background-color: var(--color-surface-code);
-    border: 1px solid var(--color-code-border);
-    color: var(--color-code-text);
-    font-family: var(--font-mono);
     font-size: 0.74rem;
-    font-weight: 650;
-    font-variant-numeric: tabular-nums;
   }
 
   /* Grid layout keeps the disclosure chevron anchored beside the title even when wrapping */
@@ -87,15 +69,19 @@
     display: none;
   }
 
-  /* Custom rotated chevron placed directly before the label for vertical scanning */
+  /* Custom rotated chevron placed directly before the label; physical borders keep LTR/RTL symmetric */
   details.braid-snippet-collapsible > summary.braid-snippet-header::before {
     content: "";
     inline-size: 0.5rem;
     block-size: 0.5rem;
-    border-inline-end: 2px solid currentColor;
-    border-block-end: 2px solid currentColor;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
     rotate: -45deg;
     color: var(--color-code-muted);
+  }
+
+  details.braid-snippet-collapsible > summary.braid-snippet-header:dir(rtl)::before {
+    rotate: 135deg;
   }
 
   details.braid-snippet-collapsible[open] > summary.braid-snippet-header::before {
@@ -130,16 +116,6 @@
   @media (forced-colors: active) {
     .braid-snippet {
       border: 1px solid CanvasText;
-    }
-  }
-
-  @media print {
-    .braid-snippet {
-      color-scheme: only light;
-    }
-
-    .braid-snippet-header {
-      background-color: var(--color-code-header);
     }
   }
 }

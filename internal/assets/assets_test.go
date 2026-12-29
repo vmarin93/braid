@@ -15,6 +15,7 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 		t.Fatal("AssembleCSS(0) returned empty CSS")
 	}
 	for _, want := range []string{
+		"@layer reset,tokens,base,layout,d2,syntax,components,utilities;",
 		"--in-oklab: ;",
 		"--in-oklch: ;",
 		"180deg var(--in-oklab),",
@@ -41,6 +42,10 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 	diagramOnly := assets.AssembleCSS(assets.FeatureDiagram)
 	for _, want := range []string{
 		".braid-diagram-popover",
+		".color-N3{color:var(--d2-n3)}",
+		".color-B2{color:var(--d2-b2)}",
+		".background-color-N6{background-color:var(--d2-n6)}",
+		".background-color-AB5{background-color:var(--d2-ab5)}",
 		".appendix text.text{fill:var(--d2-n1)}",
 		".light-code{display:none}.dark-code{display:block}",
 	} {
@@ -67,8 +72,14 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 	}
 
 	schemaOnly := assets.AssembleCSS(assets.FeatureSchema)
-	if !strings.Contains(schemaOnly, ".braid-schema-table") {
-		t.Errorf("AssembleCSS(FeatureSchema) missing schema styles")
+	for _, want := range []string{
+		".braid-schema-table",
+		"g.schema-log>g.shape>[class*=\"fill-\"]{fill:var(--hue-teal-soft)}",
+		"g.schema-queue>g.shape>[class*=\"fill-\"]{fill:var(--hue-violet-soft)}",
+	} {
+		if !strings.Contains(schemaOnly, want) {
+			t.Errorf("AssembleCSS(FeatureSchema) missing %q", want)
+		}
 	}
 	if strings.Contains(schemaOnly, ".braid-diagram-popover") {
 		t.Errorf("AssembleCSS(FeatureSchema) unexpectedly included diagram styles")
@@ -99,6 +110,7 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 		`[data-scen-opt="6"]:checked`,
 		`.braid-scenario-table thead th:first-child{inset-inline-start:0;z-index:3}`,
 		`max-block-size:min(32rem,70vh)`,
+		`.braid-scenario-table-wrap{max-block-size:none;overflow:visible}`,
 		`forced-color-adjust:none`,
 		`content:attr(data-scen-heading)`,
 	} {
@@ -112,13 +124,24 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 
 	scenarioSyntax := assets.AssembleCSS(assets.FeatureScenario | assets.FeatureSyntax)
 	for _, want := range []string{
+		`.braid-code-shell{color-scheme:only dark;`,
 		`pre.chroma{color-scheme:only dark;`,
 		`.braid-code-frame pre.chroma{`,
-		`.braid-code-inline pre.chroma{padding-inline:var(--space-4)}`,
+		`.braid-code-inline pre.chroma{padding-inline:var(--code-inline-pad,var(--space-4))}`,
 	} {
 		if !strings.Contains(scenarioSyntax, want) {
 			t.Errorf("AssembleCSS(FeatureScenario|FeatureSyntax) missing %q", want)
 		}
+	}
+
+	proseOnly := assets.AssembleCSS(assets.FeatureProse)
+	if !strings.Contains(proseOnly, `.braid-table-wrap{max-block-size:none;overflow:visible}`) {
+		t.Errorf("AssembleCSS(FeatureProse) missing @media print table unclipping")
+	}
+
+	snippetOnly := assets.AssembleCSS(assets.FeatureSnippet)
+	if !strings.Contains(snippetOnly, `:dir(rtl)::before{rotate:135deg}`) {
+		t.Errorf("AssembleCSS(FeatureSnippet) missing RTL chevron rotation")
 	}
 
 	all := assets.StyleCSS

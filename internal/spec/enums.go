@@ -14,6 +14,19 @@ const (
 	allowedScenarioColumnKinds = "text, mono, chip"
 )
 
+type validatableEnum interface {
+	~string
+	IsValid() bool
+}
+
+func parseEnum[T validatableEnum](raw, kind, allowed string) (T, error) {
+	v := T(strings.TrimSpace(strings.ToLower(raw)))
+	if !v.IsValid() {
+		return "", fmt.Errorf("invalid %s %q (allowed: %s)", kind, raw, allowed)
+	}
+	return v, nil
+}
+
 // AccentColor selects the per-document categorical hue accent in frontmatter.
 type AccentColor string
 
@@ -38,11 +51,7 @@ func (a AccentColor) IsValid() bool {
 }
 
 func ParseAccentColor(raw string) (AccentColor, error) {
-	accent := AccentColor(strings.TrimSpace(strings.ToLower(raw)))
-	if !accent.IsValid() {
-		return "", fmt.Errorf("invalid accent color %q (allowed: %s)", raw, allowedAccentColors)
-	}
-	return accent, nil
+	return parseEnum[AccentColor](raw, "accent color", allowedAccentColors)
 }
 
 // MetricTone is the semantic visual accent for a frontmatter KPI badge.
@@ -64,11 +73,7 @@ func (t MetricTone) IsValid() bool {
 }
 
 func ParseMetricTone(raw string) (MetricTone, error) {
-	tone := MetricTone(strings.TrimSpace(strings.ToLower(raw)))
-	if !tone.IsValid() {
-		return "", fmt.Errorf("invalid metric tone %q (allowed: %s)", raw, allowedMetricTones)
-	}
-	return tone, nil
+	return parseEnum[MetricTone](raw, "metric tone", allowedMetricTones)
 }
 
 // ChartType selects which chart layout to render.
@@ -96,11 +101,7 @@ func (t ChartType) IsSeries() bool {
 }
 
 func ParseChartType(raw string) (ChartType, error) {
-	ct := ChartType(strings.TrimSpace(strings.ToLower(raw)))
-	if !ct.IsValid() {
-		return "", fmt.Errorf("invalid chart type %q (allowed: %s)", raw, allowedChartTypes)
-	}
-	return ct, nil
+	return parseEnum[ChartType](raw, "chart type", allowedChartTypes)
 }
 
 // CalloutSeverity classifies a callout card and drives the pure-CSS severity filter bar.
@@ -122,11 +123,7 @@ func (s CalloutSeverity) IsValid() bool {
 }
 
 func ParseCalloutSeverity(raw string) (CalloutSeverity, error) {
-	sev := CalloutSeverity(strings.TrimSpace(strings.ToLower(raw)))
-	if !sev.IsValid() {
-		return "", fmt.Errorf("invalid callout severity %q (allowed: %s)", raw, allowedCalloutSeverities)
-	}
-	return sev, nil
+	return parseEnum[CalloutSeverity](raw, "callout severity", allowedCalloutSeverities)
 }
 
 // SchemaTableRole classifies the architectural role of a table inside a SchemaBlock.
@@ -151,11 +148,7 @@ func (r SchemaTableRole) IsValid() bool {
 }
 
 func ParseSchemaTableRole(raw string) (SchemaTableRole, error) {
-	role := SchemaTableRole(strings.TrimSpace(strings.ToLower(raw)))
-	if !role.IsValid() {
-		return "", fmt.Errorf("invalid schema table role %q (allowed: %s)", raw, allowedSchemaTableRoles)
-	}
-	return role, nil
+	return parseEnum[SchemaTableRole](raw, "schema table role", allowedSchemaTableRoles)
 }
 
 // ScenarioColumnKind selects display formatting for a column inside a ScenarioTable.
@@ -176,9 +169,5 @@ func (k ScenarioColumnKind) IsValid() bool {
 }
 
 func ParseScenarioColumnKind(raw string) (ScenarioColumnKind, error) {
-	kind := ScenarioColumnKind(strings.TrimSpace(strings.ToLower(raw)))
-	if !kind.IsValid() {
-		return "", fmt.Errorf("invalid scenario column kind %q (allowed: %s)", raw, allowedScenarioColumnKinds)
-	}
-	return kind, nil
+	return parseEnum[ScenarioColumnKind](raw, "scenario column kind", allowedScenarioColumnKinds)
 }

@@ -576,6 +576,7 @@ func TestRenderChartLineSingleAndMultiSeries(t *testing.T) {
 		for _, want := range []string{
 			`<figure class="braid-chart braid-chart-line" role="group" aria-label="Exponential Backoff">`,
 			`<figcaption class="braid-chart-title">Exponential Backoff</figcaption>`,
+			`<div class="braid-chart-svg-wrap" tabindex="0">`,
 			`<svg class="braid-chart-svg" viewBox="0 0 680 `,
 			`aria-hidden="true"`,
 			`>Delay (s)</text>`,
@@ -591,8 +592,8 @@ func TestRenderChartLineSingleAndMultiSeries(t *testing.T) {
 				t.Errorf("line chart HTML missing %q\nfull output:\n%s", want, out)
 			}
 		}
-		if got := strings.Count(out, `<svg `); got != 1 {
-			t.Errorf("<svg count = %d, want 1", got)
+		if got := strings.Count(out, `class="braid-chart-svg"`); got != 1 {
+			t.Errorf("braid-chart-svg count = %d, want 1", got)
 		}
 		if strings.Contains(out, "braid-chart-zero-line") {
 			t.Errorf("non-negative line chart should not emit zero-crossing emphasis line")
@@ -610,6 +611,7 @@ func TestRenderChartLineSingleAndMultiSeries(t *testing.T) {
 			Series: []spec.ChartSeries{
 				{Label: "Tokens", Values: []*float64{new(5.0), new(1.0), new(-2.0), new(3.0)}},
 				{Label: "Reserve", Values: []*float64{new(0.0), new(0.0), new(0.0), new(0.0)}},
+				{Label: "Target", Values: []*float64{new(2.0), new(2.0), new(2.0), new(2.0)}},
 			},
 		}
 
@@ -627,10 +629,13 @@ func TestRenderChartLineSingleAndMultiSeries(t *testing.T) {
 		for _, want := range []string{
 			`braid-chart-zero-line`,
 			`stroke-dasharray="6 3.5"`,
-			`class="braid-chart-line-swatch" data-dashed="true"`,
+			`stroke-dasharray="2.5 3"`,
+			`<svg class="braid-chart-line-swatch" viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke-dasharray="6 3.5"></line></svg>`,
+			`<svg class="braid-chart-line-swatch" viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke-dasharray="2.5 3"></line></svg>`,
 			`--series-color: var(--braid-chart-1);`,
 			`--series-color: var(--braid-chart-2);`,
-			`<th scope="row">t2</th><td>-2 tok</td><td>0 tok</td>`,
+			`--series-color: var(--braid-chart-3);`,
+			`<th scope="row">t2</th><td>-2 tok</td><td>0 tok</td><td>2 tok</td>`,
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("signed multi-series line HTML missing %q\nfull output:\n%s", want, out)
@@ -869,6 +874,11 @@ func TestRenderSeriesChartExtremeFloatsAndLayoutEdges(t *testing.T) {
 				ct:     spec.ChartTypeLine,
 				values: []*float64{new(0.0), new(math.SmallestNonzeroFloat64)},
 			},
+			{
+				name:   "tiny negative with large positive line stays within scale bounds",
+				ct:     spec.ChartTypeLine,
+				values: []*float64{new(-1e-10), new(100.0)},
+			},
 		}
 
 		for _, tc := range cases {
@@ -891,6 +901,27 @@ func TestRenderSeriesChartExtremeFloatsAndLayoutEdges(t *testing.T) {
 					if strings.Contains(out, bad) {
 						t.Errorf("extreme float HTML contains %q\noutput:\n%s", bad, out)
 					}
+				}
+				// Y-axis tick labels must never contain duplicates (e.g. stacked 0s on subnormals).
+				seenYTicks := map[string]bool{}
+				rest := out
+				for {
+					idx := strings.Index(rest, `class="braid-chart-tick-y"`)
+					if idx == -1 {
+						break
+					}
+					rest = rest[idx:]
+					gt := strings.IndexByte(rest, '>')
+					end := strings.Index(rest, "</text>")
+					if gt == -1 || end == -1 || end < gt {
+						break
+					}
+					lbl := rest[gt+1 : end]
+					if seenYTicks[lbl] {
+						t.Errorf("duplicate Y-axis tick label %q in HTML:\n%s", lbl, out)
+					}
+					seenYTicks[lbl] = true
+					rest = rest[end+len("</text>"):]
 				}
 			})
 		}
@@ -1044,6 +1075,22 @@ func TestRenderSeriesChartErrors(t *testing.T) {
 					{Label: "S1", Values: []*float64{new(-1.0)}},
 					{Label: "S2", Values: []*float64{new(2.0)}},
 				},
+			},
+			wantErr: "is negative",
+		},
+		{
+			name: "1D bar chart rejects NaN value",
+			block: &spec.ChartBlock{
+				Type:  spec.ChartTypeBar,
+				Items: []spec.ChartItem{{Label: "Bad", Value: new(math.NaN())}},
+			},
+			wantErr: "not finite",
+		},
+		{
+			name: "1D donut chart rejects negative value",
+			block: &spec.ChartBlock{
+				Type:  spec.ChartTypeDonut,
+				Items: []spec.ChartItem{{Label: "Neg", Value: new(-5.0)}},
 			},
 			wantErr: "is negative",
 		},

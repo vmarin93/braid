@@ -184,7 +184,7 @@ var svgChartTmpl = template.Must(template.New("svg-chart").Parse(
 		`{{- range .Legend -}}` +
 		`<li class="braid-chart-series-legend-item" style="--series-color: {{ .ColorVar }};">` +
 		`{{- if eq $.Type "line" -}}` +
-		`<span class="braid-chart-line-swatch"{{ if .DashArray }} data-dashed="true"{{ end }} aria-hidden="true"></span>` +
+		`<svg class="braid-chart-line-swatch" viewBox="0 0 24 6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3"{{ if .DashArray }} stroke-dasharray="{{ .DashArray }}"{{ end }}></line></svg>` +
 		`{{- else -}}` +
 		`<span class="braid-chart-swatch" aria-hidden="true"></span>` +
 		`{{- end -}}` +
@@ -193,7 +193,7 @@ var svgChartTmpl = template.Must(template.New("svg-chart").Parse(
 		`{{- end -}}` +
 		`</ul>` +
 		`{{- end -}}` +
-		`<div class="braid-chart-svg-wrap">` +
+		`<div class="braid-chart-svg-wrap" tabindex="0">` +
 		`<svg class="braid-chart-svg" viewBox="{{ .ViewBox }}" aria-hidden="true">` +
 		`{{- if .YAxisHeader }}<text class="braid-chart-axis-title" x="{{ .YAxisHeaderX }}" y="{{ .YAxisHeaderY }}" text-anchor="start">{{ .YAxisHeader }}</text>{{ end -}}` +
 		`<g class="braid-chart-grid">` +
@@ -279,6 +279,12 @@ func renderItemChart(block *spec.ChartBlock) (template.HTML, error) {
 			return "", fmt.Errorf("render chart: item #%d: value is nil", i+1)
 		}
 		v := *item.Value
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "", fmt.Errorf("render chart: item #%d: value is not finite", i+1)
+		}
+		if v < 0 {
+			return "", fmt.Errorf("render chart: item #%d: value is negative", i+1)
+		}
 		values[i] = v
 		total += v
 		maxVal = max(maxVal, v)
@@ -499,12 +505,12 @@ func renderSeriesChart(block *spec.ChartBlock) (template.HTML, error) {
 			if halfSpan <= 0 {
 				return plotBottom
 			}
-			return plotTop + ((scale.max/2-v/2)/halfSpan)*plotH
+			return clampFloat(plotTop+((scale.max/2-v/2)/halfSpan)*plotH, plotTop, plotBottom)
 		}
 		if span <= 0 {
 			return plotBottom
 		}
-		return plotTop + ((scale.max-v)/span)*plotH
+		return clampFloat(plotTop+((scale.max-v)/span)*plotH, plotTop, plotBottom)
 	}
 
 	crossesZero := scale.min < 0 && scale.max > 0
@@ -808,20 +814,39 @@ func fallbackLinearScale(minVal, maxVal float64, allowNegative bool) niceScale {
 	}
 
 	const intervals = 4
-	ticks := make([]float64, intervals+1)
-	ticks[0] = lo
-	ticks[intervals] = hi
+	rawTicks := make([]float64, 0, intervals+1)
+	var step float64
 	if math.IsInf(hi-lo, 0) {
 		halfStep := (hi/2 - lo/2) / float64(intervals)
+		step = halfStep * 2
+		rawTicks = append(rawTicks, lo)
 		for i := 1; i < intervals; i++ {
-			ticks[i] = (lo/2 + float64(i)*halfStep) * 2
+			rawTicks = append(rawTicks, (lo/2+float64(i)*halfStep)*2)
 		}
-		return niceScale{min: lo, max: hi, step: halfStep * 2, ticks: ticks}
+		rawTicks = append(rawTicks, hi)
+	} else {
+		step = (hi - lo) / float64(intervals)
+		if step == 0 {
+			// Subnormal span where (hi-lo)/intervals underflows to 0: emit distinct endpoints only.
+			rawTicks = append(rawTicks, lo)
+			if lo < 0 && hi > 0 {
+				rawTicks = append(rawTicks, 0)
+			}
+			rawTicks = append(rawTicks, hi)
+		} else {
+			rawTicks = append(rawTicks, lo)
+			for i := 1; i < intervals; i++ {
+				rawTicks = append(rawTicks, lo+float64(i)*step)
+			}
+			rawTicks = append(rawTicks, hi)
+		}
 	}
 
-	step := (hi - lo) / float64(intervals)
-	for i := 1; i < intervals; i++ {
-		ticks[i] = lo + float64(i)*step
+	ticks := make([]float64, 0, len(rawTicks))
+	for _, tv := range rawTicks {
+		if len(ticks) == 0 || ticks[len(ticks)-1] != tv {
+			ticks = append(ticks, tv)
+		}
 	}
 	return niceScale{min: lo, max: hi, step: step, ticks: ticks}
 }
@@ -862,8 +887,9 @@ func niceStepCeilIdx(v, step float64) int {
 	if math.IsNaN(q) || math.IsInf(q, 0) || math.Abs(q) > 1e6 {
 		return 0
 	}
-	if math.Abs(q-math.Round(q)) <= 1e-9 {
-		return int(math.Round(q))
+	r := math.Round(q)
+	if r != 0 && math.Abs(q-r) <= 1e-9*max(1, math.Abs(r)) {
+		return int(r)
 	}
 	return int(math.Ceil(q))
 }
@@ -873,8 +899,9 @@ func niceStepFloorIdx(v, step float64) int {
 	if math.IsNaN(q) || math.IsInf(q, 0) || math.Abs(q) > 1e6 {
 		return 0
 	}
-	if math.Abs(q-math.Round(q)) <= 1e-9 {
-		return int(math.Round(q))
+	r := math.Round(q)
+	if r != 0 && math.Abs(q-r) <= 1e-9*max(1, math.Abs(r)) {
+		return int(r)
 	}
 	return int(math.Floor(q))
 }
