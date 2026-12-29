@@ -39,11 +39,11 @@ Build scannable zero-JS walkthroughs with `d2`, `schema`, `transform`, `scenario
 
 ## Block Reference
 
-Frontmatter (`accent`: `blue|violet|teal|green|amber|rose|orange|cyan`; `tone`: `neutral|positive|warning|danger`):
+Frontmatter (`accent`: `orange` default, or `blue|violet|teal|green|amber|rose|cyan`; `tone`: `neutral|positive|warning|danger`):
 ```yaml
 title: Module Walkthrough
 subtitle: Concise subtitle
-accent: teal
+accent: orange
 metrics: [{label: SLA, value: "<50ms", tone: neutral}]
 ```
 

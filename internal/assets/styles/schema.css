@@ -41,9 +41,9 @@
   }
 
   .braid-schema-table[data-role="auth"] {
-    --schema-head-bg: light-dark(#1e293b, #283548);
-    --schema-head-text: #f8fafc;
-    --schema-head-border: light-dark(#1e293b, #3b4b63);
+    --schema-head-bg: light-dark(#292521, #38322c);
+    --schema-head-text: #f5f0e8;
+    --schema-head-border: light-dark(#292521, #4a423a);
   }
 
   .braid-schema-table[data-role="join"] {
@@ -182,9 +182,9 @@
 
     .braid-schema-table[data-role="domain"],
     .braid-schema-table[data-role="auth"] {
-      --schema-head-bg: #f1f5f9;
-      --schema-head-text: #0f172a;
-      --schema-head-border: #94a3b8;
+      --schema-head-bg: #efe8dc;
+      --schema-head-text: #1c1917;
+      --schema-head-border: #b0a18e;
     }
   }
 }

@@ -14,8 +14,22 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 	if strings.TrimSpace(coreOnly) == "" {
 		t.Fatal("AssembleCSS(0) returned empty CSS")
 	}
-	if !strings.Contains(coreOnly, "--hue-blue:") {
-		t.Errorf("core CSS missing OKLCH palette tokens")
+	for _, want := range []string{
+		"--in-oklab: ;",
+		"--in-oklch: ;",
+		"180deg var(--in-oklab),",
+		"--hue-orange:",
+		"--color-bg:light-dark(#f6f1e9,#151311)",
+		"--color-surface-code:light-dark(#ffffff,#1a1715)",
+		`:root:has([data-theme-opt="light"]:checked){color-scheme:light}`,
+		`:root:has([data-theme-opt="dark"]:checked){color-scheme:dark;`,
+		`.braid-theme-toggle{`,
+		`@supports not ((selector(:has(*))) and (color:light-dark(white,black))){.braid-theme-toggle{display:none}}`,
+		`@media print{:root{color-scheme:only light;--shadow-card:none;--shadow-stuck:none}`,
+	} {
+		if !strings.Contains(coreOnly, want) {
+			t.Errorf("core CSS missing %q", want)
+		}
 	}
 	if strings.Contains(coreOnly, ".braid-diagram-popover") {
 		t.Errorf("core CSS unexpectedly included diagram styles")
@@ -25,8 +39,14 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 	}
 
 	diagramOnly := assets.AssembleCSS(assets.FeatureDiagram)
-	if !strings.Contains(diagramOnly, ".braid-diagram-popover") {
-		t.Errorf("AssembleCSS(FeatureDiagram) missing diagram styles")
+	for _, want := range []string{
+		".braid-diagram-popover",
+		".appendix text.text{fill:var(--d2-n1)}",
+		".light-code{display:none}.dark-code{display:block}",
+	} {
+		if !strings.Contains(diagramOnly, want) {
+			t.Errorf("AssembleCSS(FeatureDiagram) missing %q", want)
+		}
 	}
 	if strings.Contains(diagramOnly, ".braid-chart-ring") {
 		t.Errorf("AssembleCSS(FeatureDiagram) unexpectedly included chart styles")
@@ -92,6 +112,7 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 
 	scenarioSyntax := assets.AssembleCSS(assets.FeatureScenario | assets.FeatureSyntax)
 	for _, want := range []string{
+		`pre.chroma{color-scheme:only dark;`,
 		`.braid-code-frame pre.chroma{`,
 		`.braid-code-inline pre.chroma{padding-inline:var(--space-4)}`,
 	} {

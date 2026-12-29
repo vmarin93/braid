@@ -111,7 +111,15 @@ var (
 			`<a class="braid-skip-link" href="#braid-main">Skip to content</a>` +
 			`<header class="braid-hero">` +
 			`<div class="braid-hero-inner">` +
+			`<div class="braid-hero-top">` +
 			`<h1 class="braid-hero-title">{{ .Title }}</h1>` +
+			`<fieldset class="braid-theme-toggle">` +
+			`<legend class="visually-hidden">Color scheme</legend>` +
+			`<label class="braid-theme-opt"><input type="radio" name="braid-theme" data-theme-opt="system" class="visually-hidden" checked><span>System</span></label>` +
+			`<label class="braid-theme-opt"><input type="radio" name="braid-theme" data-theme-opt="light" class="visually-hidden"><span>Light</span></label>` +
+			`<label class="braid-theme-opt"><input type="radio" name="braid-theme" data-theme-opt="dark" class="visually-hidden"><span>Dark</span></label>` +
+			`</fieldset>` +
+			`</div>` +
 			`{{- if .Subtitle }}<p class="braid-hero-subtitle">{{ .Subtitle }}</p>{{- end }}` +
 			`{{- if .Metrics }}` +
 			`<dl class="braid-metrics">` +
@@ -540,7 +548,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 
 func resolveAccentColor(raw spec.AccentColor) (spec.AccentColor, error) {
 	if strings.TrimSpace(string(raw)) == "" {
-		return spec.AccentColorBlue, nil
+		return spec.AccentColorOrange, nil
 	}
 	if !raw.IsValid() {
 		return "", fmt.Errorf("render document: unsupported accent color %q", raw)

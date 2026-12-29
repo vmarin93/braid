@@ -84,11 +84,15 @@ func TestRender_EndToEndSampleExplainer(t *testing.T) {
 
 	for _, want := range []string{
 		"<!DOCTYPE html>",
-		`<html lang="en" data-accent="blue">`,
+		`<html lang="en" data-accent="orange">`,
 		`<meta name="color-scheme" content="light dark">`,
 		`<title>Invoice Calculator Walkthrough</title>`,
 		`<div class="braid-scroll-progress"></div>`,
 		`<h1 class="braid-hero-title">Invoice Calculator Walkthrough</h1>`,
+		`<fieldset class="braid-theme-toggle">`,
+		`data-theme-opt="system"`,
+		`data-theme-opt="light"`,
+		`data-theme-opt="dark"`,
 		`<nav class="braid-chapter-nav" aria-label="Chapters">`,
 		`<span class="braid-chapter-eyebrow" aria-hidden="true">Chapter 01</span>`,
 		`data-tone="positive"`,
@@ -293,8 +297,11 @@ func TestRender_FallbacksAndDefaults(t *testing.T) {
 
 		assertValidZeroJSHTML(t, res.HTML)
 		out := string(res.HTML)
-		if !strings.Contains(out, `<html lang="en" data-accent="blue">`) {
-			t.Errorf("expected default blue accent attribute on <html>")
+		if !strings.Contains(out, `<html lang="en" data-accent="orange">`) {
+			t.Errorf("expected default orange accent attribute on <html>")
+		}
+		if !strings.Contains(out, `<fieldset class="braid-theme-toggle">`) {
+			t.Errorf("expected zero-JS theme toggle in hero even without chapters")
 		}
 		if !strings.Contains(out, `<title>Walkthrough</title>`) {
 			t.Errorf("expected default title fallback")

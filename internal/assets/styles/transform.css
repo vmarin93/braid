@@ -226,11 +226,13 @@
   }
 
   .braid-transform-code-wrap {
+    color-scheme: only dark;
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     min-inline-size: 0;
     background-color: var(--color-surface-code);
+    color: var(--color-code-text);
   }
 
   .braid-transform-code-meta {
@@ -240,22 +242,22 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding: 0.35rem 0.8rem;
-    background-color: color-mix(in oklab, var(--color-surface-subtle) 65%, var(--color-surface-code));
-    border-block-end: 1px solid var(--color-border);
+    background-color: color-mix(in oklab, var(--color-accent) 12%, var(--color-code-header));
+    border-block-end: 1px solid var(--color-code-border);
   }
 
   .braid-transform-path {
     font-size: 0.72rem;
-    color: var(--color-text-muted);
+    color: var(--color-code-muted);
     overflow-wrap: anywhere;
   }
 
   .braid-transform-lines {
     padding: 0.05rem 0.4rem;
     border-radius: var(--radius-sm);
-    background-color: var(--color-surface);
-    border: 1px solid var(--color-border);
-    color: var(--color-text);
+    background-color: var(--color-surface-code);
+    border: 1px solid var(--color-code-border);
+    color: var(--color-code-text);
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 650;
@@ -302,8 +304,15 @@
 
   @media print {
     .braid-transform-card {
-      box-shadow: none;
       break-inside: avoid;
+    }
+
+    .braid-transform-code-wrap {
+      color-scheme: only light;
+    }
+
+    .braid-transform-code-meta {
+      background-color: var(--color-code-header);
     }
   }
 }

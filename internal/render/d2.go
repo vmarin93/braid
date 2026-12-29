@@ -65,24 +65,24 @@ var (
 		"async":    {},
 	}
 
-	// Curated Braid light/dark hex overrides for standalone SVGs and D2's internal
-	// paint-visibility checks. Inside Braid HTML pages, @layer components in diagram.css
-	// maps these same theme slots to OKLCH light-dark() + data-accent custom properties.
+	// Curated Warm Paper & Ink light/dark hex overrides for standalone SVGs and D2's
+	// internal paint-visibility checks. Inside Braid HTML pages, @layer components in
+	// diagram.css maps these same theme slots to OKLCH light-dark() + data-accent tokens.
 	braidLightThemeOverrides = &d2target.ThemeOverrides{
-		N1:  new("#0f172a"),
-		N2:  new("#475569"),
-		N3:  new("#94a3b8"),
+		N1:  new("#1c1917"),
+		N2:  new("#575049"),
+		N3:  new("#9a8b78"),
 		N4:  new("#fef3c7"),
-		N5:  new("#f1f5f9"),
-		N6:  new("#f8fafc"),
-		N7:  new("#ffffff"),
-		B1:  new("#2563eb"),
-		B2:  new("#0d9488"),
-		B3:  new("#dbeafe"),
-		B4:  new("#eff6ff"),
-		B5:  new("#f8fafc"),
-		B6:  new("#ffffff"),
-		AA2: new("#0d9488"),
+		N5:  new("#efe8dc"),
+		N6:  new("#f6f1e9"),
+		N7:  new("#fffdf9"),
+		B1:  new("#c2410c"),
+		B2:  new("#0e7490"),
+		B3:  new("#ffedd5"),
+		B4:  new("#fff7ed"),
+		B5:  new("#faf6f0"),
+		B6:  new("#fffdf9"),
+		AA2: new("#0f766e"),
 		AA4: new("#f0fdfa"),
 		AA5: new("#ccfbf1"),
 		AB4: new("#fffbeb"),
@@ -90,19 +90,19 @@ var (
 	}
 
 	braidDarkThemeOverrides = &d2target.ThemeOverrides{
-		N1:  new("#f1f5f9"),
-		N2:  new("#94a3b8"),
-		N3:  new("#64748b"),
+		N1:  new("#f5f0e8"),
+		N2:  new("#b2a79a"),
+		N3:  new("#75695c"),
 		N4:  new("#3b2f15"),
-		N5:  new("#1e293b"),
-		N6:  new("#111827"),
-		N7:  new("#0f172a"),
-		B1:  new("#60a5fa"),
-		B2:  new("#2dd4bf"),
-		B3:  new("#1e3a5f"),
-		B4:  new("#17253d"),
-		B5:  new("#1e293b"),
-		B6:  new("#162033"),
+		N5:  new("#292521"),
+		N6:  new("#151311"),
+		N7:  new("#1e1b18"),
+		B1:  new("#fb923c"),
+		B2:  new("#22d3ee"),
+		B3:  new("#432512"),
+		B4:  new("#2d1c12"),
+		B5:  new("#26211d"),
+		B6:  new("#1e1b18"),
 		AA2: new("#2dd4bf"),
 		AA4: new("#112b2c"),
 		AA5: new("#163b3c"),

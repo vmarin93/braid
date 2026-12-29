@@ -18,6 +18,8 @@
 
 @layer tokens {
   :root {
+    --in-oklab: ;
+    --in-oklch: ;
     color-scheme: light dark;
 
     --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -42,82 +44,91 @@
     --content-max: 70rem;
     --chapter-bar-offset: 6.75rem;
 
-    /* Core neutral surfaces & chrome (light / dark) */
-    --color-bg: light-dark(#f8fafc, #0b1120);
-    --color-surface: light-dark(#ffffff, #111827);
-    --color-surface-subtle: light-dark(#f1f5f9, #1e293b);
-    --color-surface-code: light-dark(#f8fafc, #0f172a);
-    --color-border: light-dark(#d8e0ea, #283548);
-    --color-border-strong: light-dark(#94a3b8, #64748b);
-    --color-text: light-dark(#0f172a, #f1f5f9);
-    --color-text-muted: light-dark(#475569, #94a3b8);
-    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 6px 18px -4px rgb(15 23 42 / 0.06);
-    --shadow-stuck: 0 8px 24px -10px rgb(15 23 42 / 0.16);
+    /* Warm Paper & Ink neutral surfaces & chrome (light / dark) */
+    --color-bg: light-dark(#f6f1e9, #151311);
+    --color-surface: light-dark(#fffdf9, #1e1b18);
+    --color-surface-subtle: light-dark(#efe8dc, #292521);
+    --color-surface-code: light-dark(#ffffff, #1a1715);
+    --color-code-header: light-dark(#efe8dc, #241f1b);
+    --color-code-border: light-dark(#9a8b78, #3a332c);
+    --color-code-text: light-dark(#1c1917, #f5f0e8);
+    --color-code-muted: light-dark(#575049, #b2a79a);
+    --color-border: light-dark(#ddd3c4, #38322c);
+    --color-border-strong: light-dark(#9a8b78, #75695c);
+    --color-text: light-dark(#1c1917, #f5f0e8);
+    --color-text-muted: light-dark(#575049, #b2a79a);
+    --shadow-card: 0 1px 2px rgb(41 37 36 / 0.06), 0 8px 20px -6px rgb(41 37 36 / 0.08);
+    --shadow-stuck: 0 8px 24px -10px rgb(41 37 36 / 0.16);
+    --shadow-card-dark: 0 1px 2px rgb(0 0 0 / 0.42), 0 8px 22px -4px rgb(0 0 0 / 0.34);
+    --shadow-stuck-dark: 0 10px 28px -10px rgb(0 0 0 / 0.58);
 
-    --scrollbar-track: light-dark(#eef2f6, #0f172a);
-    --scrollbar-thumb: light-dark(#94a3b8, #475569);
+    --scrollbar-track: light-dark(#ebe3d6, #141210);
+    --scrollbar-thumb: light-dark(#b0a18e, #574e46);
 
-    /* 8-hue OKLCH categorical palette (predefined sRGB-safe tokens, WCAG AA in light & dark) */
-    --hue-blue: light-dark(oklch(0.50 0.19 258), oklch(0.73 0.15 252));
-    --hue-blue-strong: light-dark(oklch(0.41 0.17 258), oklch(0.84 0.10 250));
-    --hue-blue-soft: light-dark(oklch(0.955 0.026 255), oklch(0.24 0.06 258));
-    --hue-blue-border: light-dark(oklch(0.78 0.09 255), oklch(0.50 0.12 255));
+    /* 8-hue jewel-tone OKLCH categorical palette (predefined sRGB-safe tokens, WCAG AA in light & dark) */
+    --hue-blue: light-dark(oklch(0.45 0.18 258), oklch(0.75 0.15 250));
+    --hue-blue-strong: light-dark(oklch(0.37 0.16 258), oklch(0.86 0.10 250));
+    --hue-blue-soft: light-dark(oklch(0.945 0.032 254), oklch(0.24 0.055 258));
+    --hue-blue-border: light-dark(oklch(0.76 0.095 255), oklch(0.50 0.12 255));
     --hue-blue-on-solid: light-dark(#ffffff, #09111f);
 
-    --hue-violet: light-dark(oklch(0.50 0.21 292), oklch(0.74 0.16 294));
-    --hue-violet-strong: light-dark(oklch(0.41 0.18 292), oklch(0.85 0.11 294));
-    --hue-violet-soft: light-dark(oklch(0.955 0.026 292), oklch(0.24 0.065 292));
-    --hue-violet-border: light-dark(oklch(0.78 0.095 292), oklch(0.50 0.13 292));
+    --hue-violet: light-dark(oklch(0.46 0.20 296), oklch(0.76 0.16 296));
+    --hue-violet-strong: light-dark(oklch(0.38 0.18 296), oklch(0.87 0.11 296));
+    --hue-violet-soft: light-dark(oklch(0.945 0.032 296), oklch(0.24 0.06 296));
+    --hue-violet-border: light-dark(oklch(0.77 0.095 296), oklch(0.50 0.13 296));
     --hue-violet-on-solid: light-dark(#ffffff, #140a24);
 
-    --hue-teal: light-dark(oklch(0.49 0.12 182), oklch(0.76 0.12 180));
-    --hue-teal-strong: light-dark(oklch(0.39 0.10 182), oklch(0.86 0.09 180));
-    --hue-teal-soft: light-dark(oklch(0.955 0.026 180), oklch(0.24 0.05 182));
-    --hue-teal-border: light-dark(oklch(0.78 0.075 180), oklch(0.50 0.095 182));
+    --hue-teal: light-dark(oklch(0.43 0.12 184), oklch(0.76 0.13 180));
+    --hue-teal-strong: light-dark(oklch(0.35 0.10 184), oklch(0.87 0.09 180));
+    --hue-teal-soft: light-dark(oklch(0.945 0.034 182), oklch(0.24 0.05 184));
+    --hue-teal-border: light-dark(oklch(0.76 0.078 182), oklch(0.50 0.095 182));
     --hue-teal-on-solid: light-dark(#ffffff, #041d1c);
 
-    --hue-green: light-dark(oklch(0.47 0.14 148), oklch(0.75 0.15 150));
-    --hue-green-strong: light-dark(oklch(0.37 0.12 148), oklch(0.86 0.10 150));
-    --hue-green-soft: light-dark(oklch(0.955 0.030 148), oklch(0.24 0.055 148));
-    --hue-green-border: light-dark(oklch(0.78 0.085 148), oklch(0.49 0.105 148));
+    --hue-green: light-dark(oklch(0.42 0.14 148), oklch(0.76 0.14 148));
+    --hue-green-strong: light-dark(oklch(0.34 0.12 148), oklch(0.87 0.10 148));
+    --hue-green-soft: light-dark(oklch(0.942 0.038 148), oklch(0.24 0.055 148));
+    --hue-green-border: light-dark(oklch(0.76 0.088 148), oklch(0.49 0.105 148));
     --hue-green-on-solid: light-dark(#ffffff, #061d0e);
 
-    --hue-amber: light-dark(oklch(0.50 0.14 68), oklch(0.79 0.15 76));
-    --hue-amber-strong: light-dark(oklch(0.41 0.12 65), oklch(0.88 0.10 80));
-    --hue-amber-soft: light-dark(oklch(0.965 0.032 82), oklch(0.25 0.055 68));
-    --hue-amber-border: light-dark(oklch(0.80 0.10 78), oklch(0.54 0.11 72));
+    --hue-amber: light-dark(oklch(0.48 0.15 62), oklch(0.81 0.15 74));
+    --hue-amber-strong: light-dark(oklch(0.39 0.13 60), oklch(0.89 0.10 78));
+    --hue-amber-soft: light-dark(oklch(0.95 0.044 76), oklch(0.25 0.06 64));
+    --hue-amber-border: light-dark(oklch(0.78 0.105 74), oklch(0.54 0.11 72));
     --hue-amber-on-solid: light-dark(#ffffff, #1e1202);
 
-    --hue-rose: light-dark(oklch(0.51 0.20 14), oklch(0.73 0.16 14));
-    --hue-rose-strong: light-dark(oklch(0.42 0.17 14), oklch(0.85 0.10 12));
-    --hue-rose-soft: light-dark(oklch(0.96 0.025 12), oklch(0.24 0.065 14));
-    --hue-rose-border: light-dark(oklch(0.79 0.09 12), oklch(0.51 0.13 14));
+    --hue-rose: light-dark(oklch(0.47 0.19 16), oklch(0.75 0.16 16));
+    --hue-rose-strong: light-dark(oklch(0.39 0.17 16), oklch(0.86 0.10 14));
+    --hue-rose-soft: light-dark(oklch(0.948 0.036 16), oklch(0.24 0.06 16));
+    --hue-rose-border: light-dark(oklch(0.77 0.095 16), oklch(0.51 0.13 16));
     --hue-rose-on-solid: light-dark(#ffffff, #24070e);
 
-    --hue-orange: light-dark(oklch(0.51 0.17 44), oklch(0.76 0.15 48));
-    --hue-orange-strong: light-dark(oklch(0.42 0.14 42), oklch(0.87 0.10 50));
-    --hue-orange-soft: light-dark(oklch(0.96 0.028 48), oklch(0.25 0.06 44));
-    --hue-orange-border: light-dark(oklch(0.79 0.095 46), oklch(0.52 0.12 44));
+    --hue-orange: light-dark(oklch(0.49 0.17 40), oklch(0.78 0.15 46));
+    --hue-orange-strong: light-dark(oklch(0.40 0.15 38), oklch(0.88 0.10 48));
+    --hue-orange-soft: light-dark(oklch(0.948 0.042 46), oklch(0.25 0.06 42));
+    --hue-orange-border: light-dark(oklch(0.78 0.10 44), oklch(0.52 0.12 44));
     --hue-orange-on-solid: light-dark(#ffffff, #220f02);
 
-    --hue-cyan: light-dark(oklch(0.50 0.13 222), oklch(0.76 0.13 216));
-    --hue-cyan-strong: light-dark(oklch(0.40 0.11 224), oklch(0.86 0.09 216));
-    --hue-cyan-soft: light-dark(oklch(0.955 0.026 218), oklch(0.24 0.055 222));
-    --hue-cyan-border: light-dark(oklch(0.78 0.08 218), oklch(0.50 0.10 220));
+    --hue-cyan: light-dark(oklch(0.45 0.13 222), oklch(0.77 0.13 216));
+    --hue-cyan-strong: light-dark(oklch(0.37 0.11 224), oklch(0.87 0.09 216));
+    --hue-cyan-soft: light-dark(oklch(0.945 0.032 218), oklch(0.24 0.05 222));
+    --hue-cyan-border: light-dark(oklch(0.76 0.082 218), oklch(0.50 0.10 220));
     --hue-cyan-on-solid: light-dark(#ffffff, #041b24);
 
-    /* Default document accent = blue */
-    --color-accent: var(--hue-blue);
-    --color-accent-hover: var(--hue-blue-strong);
-    --color-accent-soft: var(--hue-blue-soft);
-    --color-accent-border: var(--hue-blue-border);
-    --color-on-accent: var(--hue-blue-on-solid);
-    --color-accent-secondary: var(--hue-teal);
+    /* Default document accent = orange paired with split-complementary cyan */
+    --color-accent: var(--hue-orange);
+    --color-accent-hover: var(--hue-orange-strong);
+    --color-accent-soft: var(--hue-orange-soft);
+    --color-accent-border: var(--hue-orange-border);
+    --color-on-accent: var(--hue-orange-on-solid);
+    --color-accent-secondary: var(--hue-cyan);
+    --color-accent-secondary-strong: var(--hue-cyan-strong);
+    --color-accent-secondary-soft: var(--hue-cyan-soft);
+    --color-accent-secondary-border: var(--hue-cyan-border);
 
     /* Semantic status tones (distinct from categorical accents) */
-    --tone-neutral-bg: light-dark(#f1f5f9, #1e293b);
-    --tone-neutral-border: light-dark(#cbd5e1, #475569);
-    --tone-neutral-text: light-dark(#334155, #e2e8f0);
+    --tone-neutral-bg: light-dark(#efe8dc, #292521);
+    --tone-neutral-border: light-dark(#d4c8b6, #4a423a);
+    --tone-neutral-text: light-dark(#292524, #ede7de);
 
     --tone-info-bg: var(--hue-blue-soft);
     --tone-info-border: var(--hue-blue-border);
@@ -143,35 +154,63 @@
     --tone-danger-solid: var(--hue-rose);
     --tone-danger-on-solid: var(--hue-rose-on-solid);
 
-    /* Categorical chart series palette (6 distinct OKLCH hues) */
-    --braid-chart-1: var(--hue-blue);
-    --braid-chart-2: var(--hue-teal);
-    --braid-chart-3: var(--hue-amber);
-    --braid-chart-4: var(--hue-rose);
-    --braid-chart-5: var(--hue-violet);
-    --braid-chart-6: var(--hue-orange);
+    /* Categorical chart series palette (6 distinct jewel OKLCH hues) */
+    --braid-chart-1: var(--hue-orange);
+    --braid-chart-2: var(--hue-cyan);
+    --braid-chart-3: var(--hue-violet);
+    --braid-chart-4: var(--hue-green);
+    --braid-chart-5: var(--hue-amber);
+    --braid-chart-6: var(--hue-rose);
 
-    /* Curated Chroma syntax tokens (WCAG >= 4.5:1 on both base and highlighted code lines) */
-    --syn-kw: light-dark(#9333ea, #c084fc);
+    /* Curated Chroma syntax tokens (light branch used in print; dark branch in screen IDE blocks) */
+    --syn-kw: light-dark(#7e22ce, #d4a5ff);
     --syn-fn: light-dark(#1d4ed8, #93c5fd);
     --syn-type: light-dark(#0f766e, #5eead4);
-    --syn-str: light-dark(#047857, #6ee7b7);
+    --syn-str: light-dark(#047857, #86efac);
     --syn-num: light-dark(#b45309, #fcd34d);
-    --syn-comment: light-dark(#475569, #94a3b8);
-    --syn-op: light-dark(#334155, #cbd5e1);
+    --syn-comment: light-dark(#575049, #b0a496);
+    --syn-op: light-dark(#44403c, #d6cfc5);
     --syn-attr: light-dark(#0369a1, #7dd3fc);
-    --syn-hl-bg: light-dark(#fef3c7, rgb(245 158 11 / 0.18));
+    --syn-hl-bg: light-dark(#fef3c7, rgb(245 158 11 / 0.20));
     --syn-hl-border: light-dark(#d97706, #f59e0b);
-    --syn-add-bg: light-dark(#dcfce7, rgb(16 185 129 / 0.18));
-    --syn-del-bg: light-dark(#fee2e2, rgb(239 68 68 / 0.18));
-
-    @media (prefers-color-scheme: dark) {
-      --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 22px -4px rgb(0 0 0 / 0.30);
-      --shadow-stuck: 0 10px 28px -10px rgb(0 0 0 / 0.55);
-    }
+    --syn-add-bg: light-dark(#dcfce7, rgb(16 185 129 / 0.20));
+    --syn-del-bg: light-dark(#fee2e2, rgb(239 68 68 / 0.20));
 
     accent-color: var(--color-accent);
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  @supports (background: linear-gradient(in oklab, white, black)) {
+    :root {
+      --in-oklab: in oklab;
+      --in-oklch: in oklch;
+    }
+  }
+
+  /* Zero-JS System / Light / Dark override: base :root stays light dark */
+  :root:has([data-theme-opt="light"]:checked) {
+    color-scheme: light;
+  }
+
+  :root:has([data-theme-opt="dark"]:checked) {
+    color-scheme: dark;
+    --shadow-card: var(--shadow-card-dark);
+    --shadow-stuck: var(--shadow-stuck-dark);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not(:has([data-theme-opt="light"]:checked)) {
+      --shadow-card: var(--shadow-card-dark);
+      --shadow-stuck: var(--shadow-stuck-dark);
+    }
+  }
+
+  :root[data-accent="blue"] {
+    --color-accent: var(--hue-blue);
+    --color-accent-hover: var(--hue-blue-strong);
+    --color-accent-soft: var(--hue-blue-soft);
+    --color-accent-border: var(--hue-blue-border);
+    --color-on-accent: var(--hue-blue-on-solid);
   }
 
   :root[data-accent="violet"] {
@@ -180,7 +219,6 @@
     --color-accent-soft: var(--hue-violet-soft);
     --color-accent-border: var(--hue-violet-border);
     --color-on-accent: var(--hue-violet-on-solid);
-    --color-accent-secondary: var(--hue-blue);
   }
 
   :root[data-accent="teal"] {
@@ -189,7 +227,10 @@
     --color-accent-soft: var(--hue-teal-soft);
     --color-accent-border: var(--hue-teal-border);
     --color-on-accent: var(--hue-teal-on-solid);
-    --color-accent-secondary: var(--hue-cyan);
+    --color-accent-secondary: var(--hue-orange);
+    --color-accent-secondary-strong: var(--hue-orange-strong);
+    --color-accent-secondary-soft: var(--hue-orange-soft);
+    --color-accent-secondary-border: var(--hue-orange-border);
   }
 
   :root[data-accent="green"] {
@@ -198,7 +239,6 @@
     --color-accent-soft: var(--hue-green-soft);
     --color-accent-border: var(--hue-green-border);
     --color-on-accent: var(--hue-green-on-solid);
-    --color-accent-secondary: var(--hue-teal);
   }
 
   :root[data-accent="amber"] {
@@ -207,7 +247,10 @@
     --color-accent-soft: var(--hue-amber-soft);
     --color-accent-border: var(--hue-amber-border);
     --color-on-accent: var(--hue-amber-on-solid);
-    --color-accent-secondary: var(--hue-orange);
+    --color-accent-secondary: var(--hue-blue);
+    --color-accent-secondary-strong: var(--hue-blue-strong);
+    --color-accent-secondary-soft: var(--hue-blue-soft);
+    --color-accent-secondary-border: var(--hue-blue-border);
   }
 
   :root[data-accent="rose"] {
@@ -216,16 +259,6 @@
     --color-accent-soft: var(--hue-rose-soft);
     --color-accent-border: var(--hue-rose-border);
     --color-on-accent: var(--hue-rose-on-solid);
-    --color-accent-secondary: var(--hue-violet);
-  }
-
-  :root[data-accent="orange"] {
-    --color-accent: var(--hue-orange);
-    --color-accent-hover: var(--hue-orange-strong);
-    --color-accent-soft: var(--hue-orange-soft);
-    --color-accent-border: var(--hue-orange-border);
-    --color-on-accent: var(--hue-orange-on-solid);
-    --color-accent-secondary: var(--hue-amber);
   }
 
   :root[data-accent="cyan"] {
@@ -234,7 +267,24 @@
     --color-accent-soft: var(--hue-cyan-soft);
     --color-accent-border: var(--hue-cyan-border);
     --color-on-accent: var(--hue-cyan-on-solid);
-    --color-accent-secondary: var(--hue-blue);
+    --color-accent-secondary: var(--hue-rose);
+    --color-accent-secondary-strong: var(--hue-rose-strong);
+    --color-accent-secondary-soft: var(--hue-rose-soft);
+    --color-accent-secondary-border: var(--hue-rose-border);
+  }
+
+  :root:is([data-accent="blue"], [data-accent="green"]) {
+    --color-accent-secondary: var(--hue-amber);
+    --color-accent-secondary-strong: var(--hue-amber-strong);
+    --color-accent-secondary-soft: var(--hue-amber-soft);
+    --color-accent-secondary-border: var(--hue-amber-border);
+  }
+
+  :root:is([data-accent="violet"], [data-accent="rose"]) {
+    --color-accent-secondary: var(--hue-teal);
+    --color-accent-secondary-strong: var(--hue-teal-strong);
+    --color-accent-secondary-soft: var(--hue-teal-soft);
+    --color-accent-secondary-border: var(--hue-teal-border);
   }
 }
 
@@ -258,11 +308,11 @@
     flex-direction: column;
     font-size: 1rem;
     -webkit-font-smoothing: antialiased;
-    --dot-color: color-mix(in oklab, var(--color-border-strong) 45%, transparent);
-    background-color: color-mix(in oklab, var(--color-bg) 94%, var(--color-accent-soft));
+    --dot-color: color-mix(in oklab, var(--color-border-strong) 36%, transparent);
+    background-color: color-mix(in oklab, var(--color-bg) 82%, var(--color-accent-soft));
     background-image:
-      radial-gradient(ellipse 65% 36rem at 15% 0%, color-mix(in oklab, var(--color-accent) 11%, transparent), transparent 55%),
-      radial-gradient(ellipse 55% 30rem at 88% 4%, color-mix(in oklab, var(--color-accent-secondary) 9%, transparent), transparent 50%),
+      radial-gradient(ellipse 65% 36rem at 14% 0%, color-mix(in oklab, var(--color-accent) 13%, transparent), transparent 56%),
+      radial-gradient(ellipse 55% 30rem at 88% 4%, color-mix(in oklab, var(--color-accent-secondary) 11%, transparent), transparent 52%),
       radial-gradient(circle, var(--dot-color) 1px, transparent 1.5px);
     background-size: 100% 100%, 100% 100%, 26px 26px;
     background-repeat: no-repeat, no-repeat, repeat;
@@ -330,7 +380,7 @@
         block-size: 3px;
         z-index: 100;
         pointer-events: none;
-        background: linear-gradient(90deg, var(--color-accent), var(--color-accent-secondary));
+        background: linear-gradient(90deg var(--in-oklch), var(--color-accent), var(--color-accent-secondary));
         transform-origin: 0 50%;
         animation: braid-grow-progress auto linear;
         animation-timeline: scroll(root block);
@@ -342,10 +392,23 @@
 @layer layout {
   .braid-hero {
     position: relative;
-    background-color: color-mix(in oklab, var(--color-surface) 88%, var(--color-accent-soft));
-    border-block-end: 1px solid color-mix(in oklab, var(--color-border) 72%, var(--color-accent-border));
+    background: linear-gradient(
+      180deg var(--in-oklab),
+      color-mix(in oklab, var(--color-surface) 76%, var(--color-accent-soft)) 0%,
+      var(--color-surface) 100%
+    );
+    border-block-end: 1px solid color-mix(in oklab, var(--color-border) 55%, var(--color-accent-border));
     padding-block: clamp(2.1rem, 4.2vw, 3.5rem);
     padding-inline: var(--space-6);
+  }
+
+  .braid-hero::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    block-size: 3px;
+    background: linear-gradient(90deg var(--in-oklch), var(--color-accent), var(--color-accent-secondary));
   }
 
   .braid-hero-inner {
@@ -357,7 +420,17 @@
     gap: var(--space-4);
   }
 
+  .braid-hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3) var(--space-4);
+  }
+
   .braid-hero-title {
+    flex: 1 1 20rem;
+    min-inline-size: 0;
     font-size: clamp(1.85rem, 3.4vw, 2.75rem);
     font-weight: 800;
     line-height: 1.16;
@@ -365,6 +438,55 @@
     color: var(--color-text);
     text-wrap: balance;
     overflow-wrap: break-word;
+  }
+
+  /* Zero-JS System / Light / Dark segmented theme toggle */
+  .braid-theme-toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    margin: 0;
+    padding: 0.2rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+    background-color: var(--color-surface-subtle);
+  }
+
+  .braid-theme-opt {
+    position: relative;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.24rem 0.62rem;
+    border-radius: var(--radius-pill);
+    font-size: 0.74rem;
+    font-weight: 650;
+    line-height: 1.25;
+    color: var(--color-text-muted);
+    user-select: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .braid-theme-opt:hover {
+    color: var(--color-text);
+    background-color: color-mix(in oklab, var(--color-surface) 75%, transparent);
+  }
+
+  .braid-theme-opt:has(input:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .braid-theme-opt:has(input:checked) {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  @supports not ((selector(:has(*))) and (color: light-dark(white, black))) {
+    .braid-theme-toggle {
+      display: none;
+    }
   }
 
   .braid-hero-subtitle {
@@ -589,6 +711,12 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .braid-chapter:nth-of-type(even) .braid-chapter-eyebrow {
+    background-color: var(--color-accent-secondary-soft);
+    border-color: var(--color-accent-secondary-border);
+    color: var(--color-accent-secondary-strong);
+  }
+
   .braid-chapter-title {
     font-size: clamp(1.38rem, 2.4vw, 1.8rem);
     font-weight: 780;
@@ -651,16 +779,25 @@
   @media (forced-colors: active) {
     .braid-chapter-bar,
     .braid-chapter-eyebrow,
-    .braid-metric {
+    .braid-metric,
+    .braid-theme-toggle {
       border: 1px solid CanvasText;
     }
 
-    .braid-chapter-link:target-current {
+    .braid-chapter-link:target-current,
+    .braid-theme-opt:has(input:checked) {
       border: 2px solid Highlight;
     }
   }
 
   @media print {
+    :root {
+      color-scheme: only light;
+      --shadow-card: none;
+      --shadow-stuck: none;
+    }
+
+    html,
     body {
       background-image: none;
       background-color: #ffffff;
@@ -668,7 +805,8 @@
 
     .braid-skip-link,
     .braid-scroll-progress,
-    .braid-chapter-bar-wrap {
+    .braid-chapter-bar-wrap,
+    .braid-theme-toggle {
       display: none;
     }
 

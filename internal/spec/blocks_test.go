@@ -128,7 +128,7 @@ func TestFrontmatterValidate(t *testing.T) {
 				{
 					BlockType: "frontmatter",
 					Message:   `invalid accent color "magenta"`,
-					Hint:      "allowed: blue, violet, teal, green, amber, rose, orange, cyan (or omit for blue)",
+					Hint:      "allowed: blue, violet, teal, green, amber, rose, orange, cyan (or omit for orange)",
 				},
 				{
 					BlockType: "frontmatter",

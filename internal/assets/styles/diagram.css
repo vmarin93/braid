@@ -22,9 +22,9 @@
     --d2-ab4: var(--hue-amber-soft);
     --d2-ab5: color-mix(in oklab, var(--hue-amber-soft) 72%, var(--color-surface));
 
-    --d2-entry-fill: light-dark(#0f172a, #e2e8f0);
-    --d2-entry-stroke: light-dark(#0f172a, #f8fafc);
-    --d2-entry-text: light-dark(#ffffff, #0f172a);
+    --d2-entry-fill: light-dark(#1c1917, #f5f0e8);
+    --d2-entry-stroke: light-dark(#1c1917, #fffdf9);
+    --d2-entry-text: light-dark(#fffdf9, #1c1917);
     --d2-store-fill: var(--hue-teal-soft);
     --d2-store-stroke: var(--hue-teal);
     --d2-store-text: var(--hue-teal-strong);
@@ -154,7 +154,7 @@
   }
 
   dialog.braid-diagram-popover:popover-open::backdrop {
-    background-color: rgb(10 15 28 / 0.65);
+    background-color: rgb(20 17 15 / 0.65);
 
     @starting-style {
       background-color: rgb(0 0 0 / 0);
@@ -258,6 +258,9 @@
     .color-N2 { color: var(--d2-n2); }
     .color-B1 { color: var(--d2-b1); }
     .background-color-N7 { background-color: var(--d2-n7); }
+    .appendix text.text { fill: var(--d2-n1); }
+    .light-code { display: none; }
+    .dark-code { display: block; }
 
     /* Crisp edge-label pill backdrop & accented text (zero extra agent tokens) */
     .edge-label-wash {
@@ -409,8 +412,15 @@
     }
 
     .braid-diagram {
-      box-shadow: none;
       break-inside: avoid;
+    }
+
+    .braid-diagram .d2-svg .light-code {
+      display: block;
+    }
+
+    .braid-diagram .d2-svg .dark-code {
+      display: none;
     }
   }
 }

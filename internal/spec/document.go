@@ -88,7 +88,7 @@ func (f *Frontmatter) Validate() []ValidationError {
 			errs = append(errs, ValidationError{
 				BlockType: "frontmatter",
 				Message:   fmt.Sprintf("invalid accent color %q", f.Accent),
-				Hint:      fmt.Sprintf("allowed: %s (or omit for %s)", allowedAccentColors, AccentColorBlue),
+				Hint:      fmt.Sprintf("allowed: %s (or omit for %s)", allowedAccentColors, AccentColorOrange),
 			})
 		} else {
 			f.Accent = parsed
