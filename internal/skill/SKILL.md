@@ -9,33 +9,30 @@ description: >-
 
 # Braid Visual Explainers
 
-Build scannable zero-JS walkthroughs with `d2`, `schema`, `transform`, `scenario`, `compare`, `chart`, `steps`, `cards`, `snippet`, `accordion`, `callout`.
-
 ## Workflow
-1. Read source with line numbers (`nl -ba <file>` or `grep -n` + `sed -n 'A,Bp'`).
+1. Read source with line numbers (`nl -ba` or `grep -n` + `sed -n`).
 2. Write `.braid/<slug>.md` (lowercase hyphenated).
-3. Run `braid build <slug>` (validates all blocks, zero-JS HTML; skip `--help`, `braid validate`, `<script` greps).
+3. Run `braid build <slug>` (validates all blocks & zero-JS; skip `--help`/validate/`<script` greps).
 4. Fix all errors in one edit and rebuild.
 
 ## Rules & Block Discipline
 - **Zero-echo code:** Cite repo code via `snippet`, file-backed `compare`, or `transform`/`scenario` `snippet` (`file`+`lines`, forward slashes). Normal fences: CLI/pseudocode only.
 - **Purposeful visuals:** Every block is optional — skip filler.
-  - `metrics`: Operational constraints (no LOC/file/node counts).
-  - `chart`: Runtime/domain quantities (no LOC/file counts).
+  - `metrics`/`chart`: Operational/runtime quantities (no LOC/file/node counts).
   - `cards`: Conceptual contracts (no file inventories).
   - `schema`: Data models (`fk:` ERD + table cards; no duplicate `d2`).
   - `transform`: Worked pipelines (2–6 stages).
   - `scenario`: Switcher (2–6 tabs or `numbered: true`) syncing `gauge`, `readouts`, `chart`, `body`, `table`, `code`/`snippet`.
-  - `accordion`: Deep dives, invariants, tests, trade-offs (closed unless `open: true`).
+  - `accordion`: Edge cases, limitations, invariants, tests, trade-offs (closed unless `open: true`).
   - `callout`: Rare; prefer `compare` `why:` or `accordion`.
-- **Syntax:** Top-level fences only (never in lists). Strict YAML rejects unknown keys, bad enums, `&`/`*` aliases; use `>` for prose with `: `. Plain text in `title`/`subtitle`; Markdown in `why`, `detail`, `summary`, `body`, `note`. Auto-numbered `##` headings (no `1.`/`Chapter 1:`). No raw HTML or `<script>`.
+- **Syntax:** Top-level fences only. Strict YAML (no unknown keys, bad enums, `&`/`*` aliases; quote or use `>` if text has `: `, even inside backticks). Plain text: `title`/`subtitle`; Markdown: `why`/`detail`/`summary`/`body`/`note`. Auto-numbered `##` headings (no `1.`/`Chapter 1:`). No raw HTML/`<script>`.
 
 ## Weave: Code Explainer
 1. **Intro (2-3 sentences):** Goal and scope.
 2. **Callers & Contract:** Invokers, inputs/outputs, consumers.
 3. **Triaged Concepts (1-3):** `compare` (**Naive vs. Actual**) + `why:`.
 4. **Journey (`##` Chapters):** Trace via `snippet`, `steps`, `cards`, `schema`, `transform`, `scenario`, `chart`, `d2` (`<=8-10` nodes, classes, `\n` labels; `direction: down` for 5+ steps, `right` for 3-4 cols).
-5. **Edge Cases & Deep Dives:** Table (`Edge Case | Where Handled | Why It Matters`) or `accordion`.
+5. **Edge Cases, Limitations & Deep Dives:** Put every item (edge cases, limitations, trade-offs, tests) in `accordion` — no Markdown table in this chapter.
 
 ## Block Reference
 
@@ -56,6 +53,7 @@ store.class: store
 req -> handler -> store
 ```
 
+`snippet` (closed by default; optional `open: true`):
 ```snippet
 title: Core loop
 file: path/to/file.go
@@ -63,7 +61,7 @@ lines: 10-25
 highlight: [14, 18]
 ```
 
-`compare` side: `code`+`lang` OR `file`+`lines` (+`highlight`).
+`compare` side: `code`+`lang` OR `file`+`lines` (+`highlight`; never `path:10-25`).
 ```compare
 title: Entrypoint separation
 before: {title: Anti-Pattern, lang: go, code: "func main() { os.Exit(2) }"}
@@ -117,12 +115,13 @@ stages:
   - {title: JSON, badge: Decimal, lang: json, code: '{"unit_price":"2.90"}'}
 ```
 
-`scenario` (2–6; optional `numbered`, shared `gauge`/`columns` `kind: text|mono|chip`, `table: {title, columns, rows: [[...]]}`):
+`scenario` (2–6; optional `numbered`, shared `gauge`/`columns` of `{label, kind: text|mono|chip}`; omit `table.columns` when inheriting shared `columns`):
 ```scenario
 title: Bucket Trace
 numbered: true
 gauge: {label: Tokens, min: -3, max: 5, unit: tok}
+columns: [{label: Field, kind: text}, {label: Value, kind: mono}]
 scenarios:
   - {label: Full, badge: Ready, tone: positive, gauge: {value: 5}, readouts: [{label: delay, value: 0ms}]}
-  - {label: Debt, active: true, badge: Debt, tone: danger, gauge: {value: -2}, snippet: {file: limiter.go, lines: 40-52}}
+  - {label: Debt, active: true, badge: Debt, tone: danger, gauge: {value: -2}, table: {rows: [[tokens, "-2"]]}, snippet: {file: limiter.go, lines: 40-52}}
 ```

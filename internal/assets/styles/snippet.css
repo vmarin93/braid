@@ -4,7 +4,7 @@
     border: 1px solid var(--color-code-border);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-card);
-    overflow: hidden;
+    overflow: clip;
   }
 
   .braid-snippet-header {
@@ -42,9 +42,15 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    list-style: none;
-    cursor: pointer;
-    border-block-end: 0;
+  }
+
+  details.braid-snippet-collapsible > summary.braid-snippet-header:focus-visible {
+    border-radius: calc(var(--radius-md) - 1px);
+  }
+
+  details.braid-snippet-collapsible[open] > summary.braid-snippet-header:focus-visible {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
 
   details.braid-snippet-collapsible > summary.braid-snippet-header .braid-snippet-meta {
@@ -58,56 +64,6 @@
 
     details.braid-snippet-collapsible > summary.braid-snippet-header .braid-snippet-meta {
       grid-column: 2;
-    }
-  }
-
-  details.braid-snippet-collapsible[open] > summary.braid-snippet-header {
-    border-block-end: 1px solid var(--color-code-border);
-  }
-
-  details.braid-snippet-collapsible > summary.braid-snippet-header::-webkit-details-marker {
-    display: none;
-  }
-
-  /* Custom rotated chevron placed directly before the label; physical borders keep LTR/RTL symmetric */
-  details.braid-snippet-collapsible > summary.braid-snippet-header::before {
-    content: "";
-    inline-size: 0.5rem;
-    block-size: 0.5rem;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
-    rotate: -45deg;
-    color: var(--color-code-muted);
-  }
-
-  details.braid-snippet-collapsible > summary.braid-snippet-header:dir(rtl)::before {
-    rotate: 135deg;
-  }
-
-  details.braid-snippet-collapsible[open] > summary.braid-snippet-header::before {
-    rotate: 45deg;
-  }
-
-  details.braid-snippet-collapsible::details-content {
-    interpolate-size: allow-keywords;
-    overflow: clip;
-    contain: layout;
-  }
-
-  details.braid-snippet-collapsible:not([open])::details-content {
-    block-size: 0;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    details.braid-snippet-collapsible > summary.braid-snippet-header::before {
-      transition: rotate 0.2s ease;
-    }
-
-    details.braid-snippet-collapsible::details-content {
-      transition-property: block-size, content-visibility;
-      transition-duration: 0.25s;
-      transition-timing-function: ease-in-out;
-      transition-behavior: allow-discrete;
     }
   }
 }

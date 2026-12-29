@@ -95,7 +95,7 @@ title: Half-up integer basis-point rounding helper
 file: testdata/sample-src/invoice.go
 lines: 76-81
 highlight: [80]
-collapsed: true
+open: true
 ```
 
 ### Example Breakdown ($100.00 gross, 10% discount, 19% VAT)

@@ -85,6 +85,7 @@ type scenarioPanelView struct {
 	Table        *scenarioTableView
 	Path         string
 	LineBadge    string
+	CodeLang     string
 	Numbered     bool
 	Code         template.HTML
 }
@@ -179,15 +180,18 @@ var scenarioTmpl = template.Must(template.New("scenario").Parse(
 		`</div>` +
 		`{{- end -}}` +
 		`{{- if .Code -}}` +
-		`<div class="braid-scenario-code-wrap braid-code-shell">` +
+		`<details class="braid-scenario-code-wrap braid-code-shell braid-code-disclosure">` +
+		`<summary class="braid-scenario-code-meta braid-code-bar">` +
 		`{{- if .Path -}}` +
-		`<div class="braid-scenario-code-meta braid-code-bar">` +
 		`<code class="braid-scenario-path braid-code-path">{{ .Path }}</code>` +
 		`<span class="braid-scenario-lines braid-code-lines">{{ .LineBadge }}</span>` +
-		`</div>` +
+		`{{- else -}}` +
+		`<span class="braid-scenario-code-label">Code</span>` +
+		`{{- if .CodeLang }}<span class="braid-scenario-lines braid-code-lines">{{ .CodeLang }}</span>{{ end -}}` +
 		`{{- end -}}` +
+		`</summary>` +
 		`<div class="braid-scenario-code braid-code-frame{{ if not .Numbered }} braid-code-inline{{ end }}">{{ .Code }}</div>` +
-		`</div>` +
+		`</details>` +
 		`{{- end -}}` +
 		`</section>` +
 		`{{- end -}}` +
@@ -375,6 +379,7 @@ func renderScenarioPanel(
 		}
 		view.Path = panel.Path
 		view.LineBadge = panel.LineBadge
+		view.CodeLang = strings.TrimSpace(sc.Lang)
 		view.Numbered = panel.Numbered
 		view.Code = panel.Code
 	}

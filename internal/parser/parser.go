@@ -322,7 +322,7 @@ func decodeTypedBlock(lang string, content []byte, meta spec.BlockMeta) (spec.No
 		fieldHint = "allowed callout fields: severity, title, body"
 	case "snippet":
 		target = &spec.SnippetBlock{BlockMeta: meta}
-		fieldHint = "allowed snippet fields: title, file, lines, highlight, collapsed"
+		fieldHint = "allowed snippet fields: title, file, lines, highlight, open"
 	case "compare":
 		target = &spec.CompareBlock{BlockMeta: meta}
 		fieldHint = "allowed compare fields: title, description, before, after, why_title, why (side fields: title, subtitle, lang, code, file, lines, highlight)"

@@ -25,7 +25,6 @@ type transformStageView struct {
 	Rows      []transformRowView
 	Path      string
 	LineBadge string
-	Numbered  bool
 	Code      template.HTML
 	Note      template.HTML
 }
@@ -65,15 +64,17 @@ var transformTmpl = template.Must(template.New("transform").Parse(
 		`</li>` +
 		`{{- end -}}` +
 		`</ul>` +
-		`{{- else -}}` +
-		`<div class="braid-transform-code-wrap braid-code-shell">` +
-		`{{- if .Path -}}` +
-		`<div class="braid-transform-code-meta braid-code-bar">` +
+		`{{- else if .Path -}}` +
+		`<details class="braid-transform-code-wrap braid-code-shell braid-code-disclosure">` +
+		`<summary class="braid-transform-code-meta braid-code-bar">` +
 		`<code class="braid-transform-path braid-code-path">{{ .Path }}</code>` +
 		`<span class="braid-transform-lines braid-code-lines">{{ .LineBadge }}</span>` +
-		`</div>` +
-		`{{- end -}}` +
-		`<div class="braid-transform-code braid-code-frame{{ if not .Numbered }} braid-code-inline{{ end }}">{{ .Code }}</div>` +
+		`</summary>` +
+		`<div class="braid-transform-code braid-code-frame">{{ .Code }}</div>` +
+		`</details>` +
+		`{{- else -}}` +
+		`<div class="braid-transform-code-wrap braid-code-shell">` +
+		`<div class="braid-transform-code braid-code-frame braid-code-inline">{{ .Code }}</div>` +
 		`</div>` +
 		`{{- end -}}` +
 		`{{- if .Note }}<footer class="braid-transform-stage-note">{{ .Note }}</footer>{{ end -}}` +
@@ -202,7 +203,6 @@ func renderTransformStage(
 		}
 		view.Path = panel.Path
 		view.LineBadge = panel.LineBadge
-		view.Numbered = panel.Numbered
 		view.Code = panel.Code
 		return view, nil, nil
 

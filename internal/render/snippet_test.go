@@ -43,7 +43,7 @@ func (f *fakeSnippetReader) ReadSlice(relPath string, startLine, endLine int) (r
 	return resolver.SliceResult{}, fmt.Errorf("snippet file %q not found: %w", relPath, os.ErrNotExist)
 }
 
-func TestRenderSnippetExpandedWithHighlights(t *testing.T) {
+func TestRenderSnippetDefaultCollapsedWithHighlights(t *testing.T) {
 	t.Parallel()
 
 	reader := &fakeSnippetReader{
@@ -96,8 +96,8 @@ func TestRenderSnippetExpandedWithHighlights(t *testing.T) {
 	out := string(gotHTML)
 
 	for _, want := range []string{
-		`<figure class="braid-snippet braid-code-shell">`,
-		`<figcaption class="braid-snippet-header braid-code-bar">`,
+		`<details class="braid-snippet braid-code-shell braid-code-disclosure braid-snippet-collapsible">`,
+		`<summary class="braid-snippet-header braid-code-bar">`,
 		`<span class="braid-snippet-title">Per-line discount-before-tax loop</span>`,
 		`<code class="braid-snippet-path braid-code-path">testdata/sample-src/invoice.go</code>`,
 		`<span class="braid-snippet-lines braid-code-lines">L54–58</span>`,
@@ -108,7 +108,7 @@ func TestRenderSnippetExpandedWithHighlights(t *testing.T) {
 		`<span class="line"><span class="ln">57</span>`,
 		`<span class="line hl"><span class="ln">58</span>`,
 		`class="k">for</span>`,
-		`</figure>`,
+		`</details>`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered HTML missing %q\nfull output:\n%s", want, out)
@@ -116,7 +116,8 @@ func TestRenderSnippetExpandedWithHighlights(t *testing.T) {
 	}
 
 	for _, forbidden := range []string{
-		"<details",
+		"<figure",
+		"<details class=\"braid-snippet braid-code-shell braid-code-disclosure braid-snippet-collapsible\" open>",
 		"<script",
 		"style=",
 		"onclick=",
@@ -130,7 +131,7 @@ func TestRenderSnippetExpandedWithHighlights(t *testing.T) {
 	}
 }
 
-func TestRenderSnippetCollapsedSingleLine(t *testing.T) {
+func TestRenderSnippetOpenSingleLine(t *testing.T) {
 	t.Parallel()
 
 	reader := &fakeSnippetReader{
@@ -155,7 +156,7 @@ func TestRenderSnippetCollapsedSingleLine(t *testing.T) {
 		StartLine:  80,
 		EndLine:    80,
 		Highlight:  []int{80},
-		Collapsed:  true,
+		Open:       true,
 	}
 
 	gotHTML, valErrs, err := RenderSnippet(block, reader)
@@ -168,7 +169,7 @@ func TestRenderSnippetCollapsedSingleLine(t *testing.T) {
 
 	out := string(gotHTML)
 	for _, want := range []string{
-		`<details class="braid-snippet braid-code-shell braid-snippet-collapsible">`,
+		`<details class="braid-snippet braid-code-shell braid-code-disclosure braid-snippet-collapsible" open>`,
 		`<summary class="braid-snippet-header braid-code-bar">`,
 		`<span class="braid-snippet-title">Half-up rounding formula</span>`,
 		`<span class="braid-snippet-lines braid-code-lines">L80</span>`,
@@ -182,10 +183,10 @@ func TestRenderSnippetCollapsedSingleLine(t *testing.T) {
 	}
 
 	if strings.Contains(out, "<figure") {
-		t.Errorf("collapsed snippet should render <details>, not <figure>:\n%s", out)
+		t.Errorf("open snippet should render <details>, not <figure>:\n%s", out)
 	}
 	if strings.Contains(strings.ToLower(out), "style=") {
-		t.Errorf("collapsed snippet unexpectedly contains inline style:\n%s", out)
+		t.Errorf("open snippet unexpectedly contains inline style:\n%s", out)
 	}
 }
 
@@ -466,6 +467,7 @@ func TestRenderSnippetMapsAuthorFixableErrorsToValidationErrors(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		file        string
 		readErr     error
 		wantMessage string
 		wantHint    string
@@ -475,6 +477,13 @@ func TestRenderSnippetMapsAuthorFixableErrorsToValidationErrors(t *testing.T) {
 			readErr:     fmt.Errorf("snippet file %q not found: %w", "missing.go", os.ErrNotExist),
 			wantMessage: `snippet file "missing.go" not found`,
 			wantHint:    "verify the repository-relative path in file",
+		},
+		{
+			name:        "file not found with appended line range hints lines field",
+			file:        "store.go:26-29",
+			readErr:     fmt.Errorf("snippet file %q not found: %w", "store.go:26-29", os.ErrNotExist),
+			wantMessage: `snippet file "store.go:26-29" not found`,
+			wantHint:    "put line numbers in the separate lines: field instead of appending :start-end to file",
 		},
 		{
 			name:        "absolute path",
@@ -542,7 +551,10 @@ func TestRenderSnippetMapsAuthorFixableErrorsToValidationErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			file := "missing.go"
+			file := tc.file
+			if file == "" {
+				file = "missing.go"
+			}
 			reader := &fakeSnippetReader{
 				errs: map[string]error{file: tc.readErr},
 			}

@@ -24,7 +24,7 @@ type SnippetReader interface {
 }
 
 type snippetView struct {
-	Collapsed bool
+	Open      bool
 	Title     string
 	Path      string
 	LineBadge string
@@ -32,24 +32,16 @@ type snippetView struct {
 }
 
 var snippetTmpl = template.Must(template.New("snippet").Parse(
-	`{{- define "snippet-header" -}}` +
+	`<details class="braid-snippet braid-code-shell braid-code-disclosure braid-snippet-collapsible"{{ if .Open }} open{{ end }}>` +
+		`<summary class="braid-snippet-header braid-code-bar">` +
 		`{{- if .Title }}<span class="braid-snippet-title">{{ .Title }}</span>{{ end -}}` +
 		`<span class="braid-snippet-meta">` +
 		`<code class="braid-snippet-path braid-code-path">{{ .Path }}</code>` +
 		`<span class="braid-snippet-lines braid-code-lines">{{ .LineBadge }}</span>` +
 		`</span>` +
-		`{{- end -}}` +
-		`{{- if .Collapsed -}}` +
-		`<details class="braid-snippet braid-code-shell braid-snippet-collapsible">` +
-		`<summary class="braid-snippet-header braid-code-bar">{{ template "snippet-header" . }}</summary>` +
+		`</summary>` +
 		`<div class="braid-snippet-code braid-code-frame">{{ .Code }}</div>` +
-		`</details>` +
-		`{{- else -}}` +
-		`<figure class="braid-snippet braid-code-shell">` +
-		`<figcaption class="braid-snippet-header braid-code-bar">{{ template "snippet-header" . }}</figcaption>` +
-		`<div class="braid-snippet-code braid-code-frame">{{ .Code }}</div>` +
-		`</figure>` +
-		`{{- end -}}`,
+		`</details>`,
 ))
 
 type codePanelView struct {
@@ -203,7 +195,7 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 	}
 
 	view := snippetView{
-		Collapsed: block.Collapsed,
+		Open:      block.Open,
 		Title:     strings.TrimSpace(block.Title),
 		Path:      resolved.Path,
 		LineBadge: resolved.LineBadge,
@@ -293,6 +285,9 @@ func mapSliceReadError(meta spec.BlockMeta, blockType, file, msgPrefix string, e
 	case errors.Is(err, os.ErrNotExist):
 		valErr.Message = fmt.Sprintf("%ssnippet file %q not found", msgPrefix, file)
 		valErr.Hint = "verify the repository-relative path in file"
+		if looksLikeFileLineSuffix(file) {
+			valErr.Hint = "put line numbers in the separate lines: field instead of appending :start-end to file"
+		}
 		return valErr, true
 	case errors.Is(err, resolver.ErrAbsolutePath):
 		msg := err.Error()
@@ -315,4 +310,13 @@ func mapSliceReadError(meta spec.BlockMeta, blockType, file, msgPrefix string, e
 	}
 
 	return spec.ValidationError{}, false
+}
+
+func looksLikeFileLineSuffix(file string) bool {
+	idx := strings.LastIndexByte(file, ':')
+	if idx <= 0 || idx+1 >= len(file) {
+		return false
+	}
+	_, _, err := spec.ParseLineRange(file[idx+1:])
+	return err == nil
 }

@@ -591,7 +591,7 @@ type SnippetBlock struct {
 	File      string `yaml:"file"`
 	Lines     string `yaml:"lines"`
 	Highlight []int  `yaml:"highlight"`
-	Collapsed bool   `yaml:"collapsed"`
+	Open      bool   `yaml:"open"`
 
 	// StartLine and EndLine are populated by Validate() from Lines; yaml:"-" keeps
 	// them out of strict YAML decoding so agents cannot set them directly.

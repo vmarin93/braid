@@ -34,8 +34,6 @@
 
   .braid-compare-panel {
     min-inline-size: 0;
-    display: flex;
-    flex-direction: column;
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
@@ -44,27 +42,52 @@
   }
 
   .braid-compare-panel-head {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-3) var(--space-4);
     background-color: var(--color-surface-subtle);
-    border-block-end: 1px solid var(--color-border);
     font-size: 0.85rem;
   }
 
-  .braid-compare-panel[data-variant="before"] .braid-compare-panel-head {
+  .braid-compare-panel-head::before {
+    color: currentColor;
+  }
+
+  .braid-compare-panel-head:focus-visible {
+    border-radius: calc(var(--radius-md) - 1px);
+  }
+
+  .braid-compare-panel[open] > .braid-compare-panel-head:focus-visible {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .braid-compare-panel[data-variant="before"] > .braid-compare-panel-head {
     background-color: var(--tone-danger-bg);
-    border-block-end-color: var(--tone-danger-border);
     color: var(--tone-danger-text);
   }
 
-  .braid-compare-panel[data-variant="after"] .braid-compare-panel-head {
+  .braid-compare-panel[data-variant="before"] > .braid-compare-panel-head:hover {
+    background-color: color-mix(in oklab, var(--tone-danger-solid) 14%, var(--tone-danger-bg));
+  }
+
+  .braid-compare-panel[data-variant="before"][open] > .braid-compare-panel-head {
+    border-block-end: 1px solid var(--tone-danger-border);
+  }
+
+  .braid-compare-panel[data-variant="after"] > .braid-compare-panel-head {
     background-color: var(--tone-positive-bg);
-    border-block-end-color: var(--tone-positive-border);
     color: var(--tone-positive-text);
+  }
+
+  .braid-compare-panel[data-variant="after"] > .braid-compare-panel-head:hover {
+    background-color: color-mix(in oklab, var(--tone-positive-solid) 14%, var(--tone-positive-bg));
+  }
+
+  .braid-compare-panel[data-variant="after"][open] > .braid-compare-panel-head {
+    border-block-end: 1px solid var(--tone-positive-border);
   }
 
   .braid-compare-panel-heading {
@@ -91,7 +114,16 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    margin-inline-start: auto;
+  }
+
+  @media (max-width: 40rem) {
+    .braid-compare-panel-head {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .braid-compare-panel-meta {
+      grid-column: 2;
+    }
   }
 
   .braid-compare-path {

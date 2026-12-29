@@ -139,9 +139,14 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 		t.Errorf("AssembleCSS(FeatureProse) missing @media print table unclipping")
 	}
 
-	snippetOnly := assets.AssembleCSS(assets.FeatureSnippet)
-	if !strings.Contains(snippetOnly, `:dir(rtl)::before{rotate:135deg}`) {
-		t.Errorf("AssembleCSS(FeatureSnippet) missing RTL chevron rotation")
+	syntaxOnly := assets.AssembleCSS(assets.FeatureSyntax)
+	for _, want := range []string{
+		`details.braid-code-disclosure>summary{`,
+		`:dir(rtl)::before{rotate:135deg}`,
+	} {
+		if !strings.Contains(syntaxOnly, want) {
+			t.Errorf("AssembleCSS(FeatureSyntax) missing %q", want)
+		}
 	}
 
 	all := assets.StyleCSS

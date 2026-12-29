@@ -33,8 +33,8 @@ type compareView struct {
 
 var compareTmpl = template.Must(template.New("compare").Parse(
 	`{{- define "compare-panel" -}}` +
-		`<div class="braid-compare-panel" data-variant="{{ .Variant }}">` +
-		`<div class="braid-compare-panel-head">` +
+		`<details class="braid-compare-panel braid-code-disclosure" data-variant="{{ .Variant }}">` +
+		`<summary class="braid-compare-panel-head">` +
 		`<div class="braid-compare-panel-heading">` +
 		`<strong class="braid-compare-panel-title">{{ .Title }}</strong>` +
 		`{{- if .Subtitle }}<span class="braid-compare-panel-subtitle">{{ .Subtitle }}</span>{{ end -}}` +
@@ -45,9 +45,9 @@ var compareTmpl = template.Must(template.New("compare").Parse(
 		`<span class="braid-compare-lines">{{ .LineBadge }}</span>` +
 		`</span>` +
 		`{{- end -}}` +
-		`</div>` +
+		`</summary>` +
 		`<div class="braid-compare-code braid-code-frame{{ if not .Numbered }} braid-code-inline{{ end }}">{{ .Code }}</div>` +
-		`</div>` +
+		`</details>` +
 		`{{- end -}}` +
 		`<figure class="braid-compare" role="group" aria-label="{{ .AriaLabel }}">` +
 		`{{- if or .Title .Description -}}` +

@@ -31,6 +31,75 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Shared native <details> disclosure chrome for collapsible code panels (snippet, compare, scenario, transform) */
+  details.braid-code-disclosure > summary {
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    border-block-end: 0;
+    transition: background-color 0.15s ease;
+  }
+
+  details.braid-code-disclosure[open] > summary {
+    border-block-end: 1px solid var(--color-code-border);
+  }
+
+  details.braid-code-disclosure > summary.braid-code-bar:hover {
+    background-color: color-mix(in oklab, var(--color-accent) 22%, var(--color-code-header));
+  }
+
+  /* Inset focus ring so overflow: clip on parent shells never clips keyboard focus */
+  details.braid-code-disclosure > summary:focus-visible {
+    outline-offset: -2px;
+  }
+
+  details.braid-code-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* Custom rotated chevron directly before the label; physical borders keep LTR/RTL symmetric */
+  details.braid-code-disclosure > summary::before {
+    content: "";
+    flex-shrink: 0;
+    inline-size: 0.48rem;
+    block-size: 0.48rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    rotate: -45deg;
+    color: var(--color-code-muted);
+  }
+
+  details.braid-code-disclosure > summary:dir(rtl)::before {
+    rotate: 135deg;
+  }
+
+  details.braid-code-disclosure[open] > summary::before {
+    rotate: 45deg;
+  }
+
+  details.braid-code-disclosure::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  details.braid-code-disclosure:not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    details.braid-code-disclosure > summary::before {
+      transition: rotate 0.2s ease;
+    }
+
+    details.braid-code-disclosure::details-content {
+      transition-property: block-size, content-visibility;
+      transition-duration: 0.25s;
+      transition-timing-function: ease-in-out;
+      transition-behavior: allow-discrete;
+    }
+  }
+
   pre.chroma {
     color-scheme: only dark;
     margin: 0;
