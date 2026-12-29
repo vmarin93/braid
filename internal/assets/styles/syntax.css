@@ -18,16 +18,14 @@
     border-radius: var(--radius-md);
   }
 
-  .braid-snippet-code pre.chroma,
-  .braid-compare-code pre.chroma,
-  .braid-transform-code pre.chroma {
+  .braid-code-frame pre.chroma {
     border: 0;
     border-radius: 0;
+    flex: 1 1 auto;
   }
 
-  .braid-compare-code pre.chroma,
-  .braid-transform-code pre.chroma {
-    flex: 1 1 auto;
+  .braid-code-inline pre.chroma {
+    padding-inline: var(--space-4);
   }
 
   .braid-transform-code pre.chroma {
@@ -35,11 +33,7 @@
     line-height: 1.5;
   }
 
-  .braid-compare-code-inline pre.chroma {
-    padding-inline: var(--space-4);
-  }
-
-  .braid-transform-code-inline pre.chroma {
+  .braid-transform-code.braid-code-inline pre.chroma {
     padding-inline: var(--space-3);
   }
 

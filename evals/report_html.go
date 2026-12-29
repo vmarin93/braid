@@ -936,6 +936,7 @@ func formatBlockTags(b BraidBlockCounts) []string {
 		{"accordion", b.Accordions},
 		{"schema", b.Schemas},
 		{"transform", b.Transforms},
+		{"scenario", b.Scenarios},
 	}
 	var tags []string
 	for _, p := range all {

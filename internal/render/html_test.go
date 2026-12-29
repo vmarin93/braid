@@ -1136,7 +1136,54 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 			},
 			wantBlocks:   1,
 			wantInHead:   []string{".braid-transform-stage{", ".braid-prose{", ".braid-prose pre.chroma{"},
-			absentInHead: []string{".braid-schema-table{", ".braid-diagram-popover", ".braid-accordion-item{"},
+			absentInHead: []string{".braid-schema-table{", ".braid-diagram-popover", ".braid-accordion-item{", ".braid-scenario-frame{"},
+		},
+		{
+			name: "readout-only scenario without chart, body, note, or code enables only scenario CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Readout Scenario"},
+				IntroNodes: []spec.Node{
+					&spec.ScenarioBlock{
+						Title: "Modes",
+						Scenarios: []spec.ScenarioItem{
+							{Label: "Fast", Readouts: []spec.ScenarioReadout{{Label: "p99", Value: "8ms"}}},
+							{Label: "Safe", Readouts: []spec.ScenarioReadout{{Label: "p99", Value: "24ms"}}},
+						},
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-scenario-frame{"},
+			absentInHead: []string{".braid-chart-ring{", ".braid-prose{", "pre.chroma{", ".braid-transform-stage{"},
+		},
+		{
+			name: "scenario with chart, body, and inline code enables scenario, chart, prose, and syntax CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Full Scenario"},
+				IntroNodes: []spec.Node{
+					&spec.ScenarioBlock{
+						Scenarios: []spec.ScenarioItem{
+							{
+								Label: "Split",
+								Body:  "Shares costs evenly.",
+								Chart: &spec.ScenarioChart{
+									Type:  spec.ChartTypeDonut,
+									Items: []spec.ChartItem{{Label: "Alex", Value: new(5.0)}, {Label: "Maya", Value: new(5.0)}},
+								},
+								Lang: "sql",
+								Code: "SELECT 1;",
+							},
+							{
+								Label: "Single",
+								Body:  "Single owner.",
+							},
+						},
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-scenario-frame{", ".braid-chart-ring{", ".braid-prose{", "pre.chroma{"},
+			absentInHead: []string{".braid-diagram-popover", ".braid-schema-table{", ".braid-transform-stage{"},
 		},
 	}
 
@@ -1281,6 +1328,64 @@ func TestRender_TransformSnippetCountsAndZeroJS(t *testing.T) {
 	for _, want := range []string{".braid-transform-stage{", "pre.chroma{"} {
 		if !strings.Contains(head, want) {
 			t.Errorf("<head> missing %q", want)
+		}
+	}
+}
+
+func TestRender_MultipleScenariosUseDistinctRadioGroupsAndResolveSnippets(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := findTestRepoRoot(t)
+	fileResolver, err := resolver.NewFileResolver(repoRoot)
+	if err != nil {
+		t.Fatalf("NewFileResolver() error: %v", err)
+	}
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{Title: "Scenario Integration"},
+		IntroNodes: []spec.Node{
+			&spec.ScenarioBlock{
+				BlockIndex: 1,
+				SourceLine: 4,
+				Title:      "First Switcher",
+				Scenarios: []spec.ScenarioItem{
+					{Label: "A", Body: "First option."},
+					{
+						Label: "B",
+						Snippet: &spec.SnippetRef{
+							File:      "testdata/sample-src/invoice.go",
+							Lines:     "1-5",
+							StartLine: 1,
+							EndLine:   5,
+						},
+					},
+				},
+			},
+			&spec.ScenarioBlock{
+				BlockIndex: 2,
+				SourceLine: 20,
+				Title:      "Second Switcher",
+				Scenarios: []spec.ScenarioItem{
+					{Label: "X", Body: "X option."},
+					{Label: "Y", Body: "Y option."},
+				},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, fileResolver)
+	if err != nil || len(valErrs) > 0 {
+		t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+	}
+	assertValidZeroJSHTML(t, res.HTML)
+
+	if res.BlockCount != 2 || res.SnippetCount != 1 {
+		t.Errorf("counts = (blocks=%d, snippets=%d), want (2, 1)", res.BlockCount, res.SnippetCount)
+	}
+	body := string(res.HTML)
+	for _, want := range []string{`name="braid-scen-1"`, `name="braid-scen-2"`, `testdata/sample-src/invoice.go`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("HTML missing %q", want)
 		}
 	}
 }

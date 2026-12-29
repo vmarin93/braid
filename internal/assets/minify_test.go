@@ -90,7 +90,8 @@ func TestEmbeddedCSS_MinifiedAndSharedPrimitivesInCore(t *testing.T) {
 
 	rawTotal := len(coreCSS) + len(proseCSS) + len(cardsCSS) + len(stepsCSS) +
 		len(calloutCSS) + len(chartCSS) + len(snippetCSS) + len(compareCSS) +
-		len(accordionCSS) + len(schemaCSS) + len(diagramCSS) + len(syntaxCSS)
+		len(accordionCSS) + len(schemaCSS) + len(transformCSS) + len(scenarioCSS) +
+		len(diagramCSS) + len(syntaxCSS)
 	if len(StyleCSS) >= rawTotal {
 		t.Errorf("minified StyleCSS (%d B) should be smaller than raw partials (%d B)", len(StyleCSS), rawTotal)
 	}

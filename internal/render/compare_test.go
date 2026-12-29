@@ -72,7 +72,7 @@ func TestRenderCompareMixedInlineAndSnippet(t *testing.T) {
 		`<div class="braid-compare-panel" data-variant="before">`,
 		`<strong class="braid-compare-panel-title">Anti-Pattern</strong>`,
 		`<span class="braid-compare-panel-subtitle">Untestable &amp; skips defers</span>`,
-		`<div class="braid-compare-code braid-compare-code-inline">`,
+		`<div class="braid-compare-code braid-code-frame braid-code-inline">`,
 		`aria-label="Anti-Pattern code example"`,
 		`<div class="braid-compare-panel" data-variant="after">`,
 		`<strong class="braid-compare-panel-title">Actual Implementation</strong>`,

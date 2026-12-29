@@ -27,6 +27,7 @@ func TestNodeBlockTypes(t *testing.T) {
 		{node: &spec.AccordionBlock{BlockIndex: 6, SourceLine: 92}, want: "accordion"},
 		{node: &spec.SchemaBlock{BlockIndex: 7, SourceLine: 104}, want: "schema"},
 		{node: &spec.TransformBlock{BlockIndex: 8, SourceLine: 116}, want: "transform"},
+		{node: &spec.ScenarioBlock{BlockIndex: 9, SourceLine: 128}, want: "scenario"},
 	}
 
 	for _, tc := range tests {
@@ -56,6 +57,7 @@ func TestNilReceivers(t *testing.T) {
 		{name: "AccordionBlock", validate: (*spec.AccordionBlock)(nil).Validate, blockType: "accordion"},
 		{name: "SchemaBlock", validate: (*spec.SchemaBlock)(nil).Validate, blockType: "schema"},
 		{name: "TransformBlock", validate: (*spec.TransformBlock)(nil).Validate, blockType: "transform"},
+		{name: "ScenarioBlock", validate: (*spec.ScenarioBlock)(nil).Validate, blockType: "scenario"},
 	}
 
 	for _, tc := range tests {
@@ -1597,6 +1599,387 @@ func TestTransformBlockValidate(t *testing.T) {
 			b := tc.block
 			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
 				t.Errorf("TransformBlock.Validate() mismatch (-want +got):\n%s", diff)
+			}
+			if tc.checkPost != nil {
+				tc.checkPost(t, &b)
+			}
+		})
+	}
+}
+
+func TestScenarioBlockValidate(t *testing.T) {
+	t.Run("nil receiver", func(t *testing.T) {
+		var b *spec.ScenarioBlock
+		want := []spec.ValidationError{{BlockType: "scenario", Message: "block is nil"}}
+		if diff := cmp.Diff(want, b.Validate()); diff != "" {
+			t.Errorf("(*ScenarioBlock)(nil).Validate() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	tests := []struct {
+		name      string
+		block     spec.ScenarioBlock
+		wantErrs  []spec.ValidationError
+		checkPost func(t *testing.T, b *spec.ScenarioBlock)
+	}{
+		{
+			name: "valid multi-view simulator exercising gauge, readouts, chart, shared columns, snippet, and inline code",
+			block: spec.ScenarioBlock{
+				Title:    "Token Bucket & Split Lab",
+				Numbered: true,
+				Gauge:    &spec.ScenarioGaugeSpec{Label: "Bucket", Min: new(-3.0), Max: new(5.0), Unit: "tokens"},
+				Columns: []spec.ScenarioColumn{
+					{Label: "Item"},
+					{Label: "Owner", Kind: " CHIP "},
+					{Label: "Paid", Kind: "mono"},
+				},
+				Scenarios: []spec.ScenarioItem{
+					{
+						Label: "Initial",
+						Badge: "Full",
+						Tone:  " POSITIVE ",
+						Title: "Starts at full burst",
+						Gauge: &spec.ScenarioGauge{Value: new(5.0), Note: "burst", Tone: "positive"},
+						Body:  "Starts with `tokens = 5.0`.",
+						Code:  "lim := New(2, 5)",
+						Lang:  " go ",
+					},
+					{
+						Label:  "Debt Split",
+						Active: true,
+						Badge:  "Debt (-2.0)",
+						Tone:   spec.MetricToneDanger,
+						Gauge:  &spec.ScenarioGauge{Value: new(-2.0), Tone: spec.MetricToneDanger},
+						Readouts: []spec.ScenarioReadout{
+							{Label: "tokens", Value: "-2.0", Tone: " DANGER "},
+							{Label: "delay", Value: "1.0s", Detail: "`ceil(2/2s)`"},
+						},
+						Chart: &spec.ScenarioChart{
+							Type: " stacked-bar ",
+							Unit: "£",
+							Items: []spec.ChartItem{
+								{Label: "Alex", Value: new(7.55)},
+								{Label: "Maya", Value: new(9.95)},
+							},
+						},
+						Table: &spec.ScenarioTable{
+							Rows: [][]string{
+								{"Tofu", "Maya", "£5.00"},
+								{"Oil", "Shared", ""},
+							},
+						},
+						Snippet: &spec.SnippetRef{
+							File:      " internal/limiter.go ",
+							Lines:     "12-24",
+							Highlight: []int{18},
+						},
+					},
+				},
+				Note: "Derived from `limiter_test.go`.",
+			},
+			checkPost: func(t *testing.T, b *spec.ScenarioBlock) {
+				t.Helper()
+				if b.Columns[1].Kind != spec.ScenarioColumnKindChip {
+					t.Errorf("columns[1].Kind = %q, want %q", b.Columns[1].Kind, spec.ScenarioColumnKindChip)
+				}
+				if b.Scenarios[0].Tone != spec.MetricTonePositive {
+					t.Errorf("scenario 1 Tone = %q, want %q", b.Scenarios[0].Tone, spec.MetricTonePositive)
+				}
+				if b.Scenarios[0].Lang != "go" {
+					t.Errorf("scenario 1 Lang = %q, want %q", b.Scenarios[0].Lang, "go")
+				}
+				if b.Scenarios[1].Readouts[0].Tone != spec.MetricToneDanger {
+					t.Errorf("scenario 2 readout Tone = %q, want %q", b.Scenarios[1].Readouts[0].Tone, spec.MetricToneDanger)
+				}
+				if b.Scenarios[1].Chart.Type != spec.ChartTypeStackedBar {
+					t.Errorf("scenario 2 chart Type = %q, want %q", b.Scenarios[1].Chart.Type, spec.ChartTypeStackedBar)
+				}
+				snip := b.Scenarios[1].Snippet
+				if snip.File != "internal/limiter.go" || snip.StartLine != 12 || snip.EndLine != 24 {
+					t.Errorf("scenario 2 snippet = %+v, want file internal/limiter.go lines 12-24", snip)
+				}
+			},
+		},
+		{
+			name: "valid 6 lightweight tabs at maximum cap",
+			block: spec.ScenarioBlock{
+				Scenarios: []spec.ScenarioItem{
+					{Label: "S1", Body: "one"},
+					{Label: "S2", Body: "two"},
+					{Label: "S3", Code: "echo 3"},
+					{Label: "S4", Readouts: []spec.ScenarioReadout{{Label: "k", Value: "v"}}},
+					{Label: "S5", Table: &spec.ScenarioTable{
+						Columns: []spec.ScenarioColumn{{Label: "Col"}},
+						Rows:    [][]string{{"val"}},
+					}},
+					{Label: "S6", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1"}},
+				},
+			},
+		},
+		{
+			name:  "empty scenarios",
+			block: spec.ScenarioBlock{},
+			wantErrs: []spec.ValidationError{{
+				BlockType: "scenario",
+				Message:   "scenarios is required",
+				Hint:      "add between 2 and 6 scenarios to switch between",
+			}},
+		},
+		{
+			name: "too many scenarios rejected",
+			block: spec.ScenarioBlock{
+				Scenarios: []spec.ScenarioItem{
+					{Label: "S1", Body: "1"},
+					{Label: "S2", Body: "2"},
+					{Label: "S3", Body: "3"},
+					{Label: "S4", Body: "4"},
+					{Label: "S5", Body: "5"},
+					{Label: "S6", Body: "6"},
+					{Label: "S7", Body: "7"},
+				},
+			},
+			wantErrs: []spec.ValidationError{{
+				BlockType: "scenario",
+				Message:   "scenario requires between 2 and 6 scenarios (got 7)",
+				Hint:      "provide between 2 and 6 scenarios",
+			}},
+		},
+		{
+			name: "unused block-level gauge and columns plus duplicate active",
+			block: spec.ScenarioBlock{
+				Gauge:   &spec.ScenarioGaugeSpec{Min: new(0.0), Max: new(10.0)},
+				Columns: []spec.ScenarioColumn{{Label: "Name"}},
+				Scenarios: []spec.ScenarioItem{
+					{Label: "First", Active: true, Body: "one"},
+					{Label: "Second", Active: true, Body: "two"},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "scenario",
+					Message:   "scenario #2 (Second): only one scenario can set active: true",
+					Hint:      "mark at most one scenario as active: true (or omit active to default to scenario #1)",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "gauge is configured at block level but no scenario provides a gauge value",
+					Hint:      "add gauge: {value: ...} to at least one scenario or remove top-level gauge",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "columns is configured at block level but no scenario table inherits it",
+					Hint:      "add a scenario table omitting columns or remove top-level columns",
+				},
+			},
+		},
+		{
+			name: "multi-error collection across bounds, readouts, chart, table, and code/snippet",
+			block: spec.ScenarioBlock{
+				Gauge:   &spec.ScenarioGaugeSpec{Min: new(10.0), Max: new(5.0)},
+				Columns: []spec.ScenarioColumn{{Label: "", Kind: "pill"}},
+				Scenarios: []spec.ScenarioItem{
+					{
+						Label:    "",
+						Tone:     "loud",
+						Gauge:    &spec.ScenarioGauge{Value: nil, Tone: "bad"},
+						Readouts: []spec.ScenarioReadout{},
+						Chart:    &spec.ScenarioChart{Type: "pie"},
+						Table:    &spec.ScenarioTable{Rows: [][]string{{"a", "b"}}},
+						Code:     "x := 1",
+						Snippet:  &spec.SnippetRef{File: "a.go", Lines: "1-2", StartLine: 1, EndLine: 2},
+					},
+					{
+						Label: "Empty Content",
+						Lang:  "go",
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "scenario",
+					Message:   "gauge: min (10) must be less than max (5)",
+					Hint:      "set min strictly smaller than max",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "columns: column #1: label is required",
+					Hint:      "add a label to column #1",
+				},
+				{
+					BlockType: "scenario",
+					Message:   `columns: column #1: invalid kind "pill"`,
+					Hint:      "allowed: text, mono, chip",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1: label is required",
+					Hint:      "add a short tab/step label to scenario #1",
+				},
+				{
+					BlockType: "scenario",
+					Message:   `scenario #1: invalid tone "loud"`,
+					Hint:      "allowed: neutral, positive, warning, danger",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1: gauge: value is required",
+					Hint:      "set a finite numeric value within the top-level gauge min..max range",
+				},
+				{
+					BlockType: "scenario",
+					Message:   `scenario #1: gauge: invalid tone "bad"`,
+					Hint:      "allowed: neutral, positive, warning, danger",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1: readouts: must contain at least one item",
+					Hint:      "add at least one readout with label and value or remove readouts",
+				},
+				{
+					BlockType: "scenario",
+					Message:   `scenario #1: chart: invalid chart type "pie"`,
+					Hint:      "allowed: bar, stacked-bar, donut",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1: chart: items is required",
+					Hint:      "add at least one item with label and value",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1: table: row #1 has 2 cells (expected 1 to match columns)",
+					Hint:      "provide exactly 1 cell values per row",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1: cannot combine code and snippet in one scenario",
+					Hint:      "use either inline code (+ optional lang) or snippet (file + lines)",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #2 (Empty Content): lang is only supported with inline code",
+					Hint:      "remove lang or set inline code on this scenario",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #2 (Empty Content): must include at least one content view",
+					Hint:      "add at least one of body, gauge, readouts, chart, table, code, or snippet",
+				},
+			},
+			checkPost: func(t *testing.T, b *spec.ScenarioBlock) {
+				t.Helper()
+				if b.Scenarios[0].Snippet.StartLine != 0 || b.Scenarios[0].Snippet.EndLine != 0 {
+					t.Errorf("stale snippet bounds not cleared: %+v", b.Scenarios[0].Snippet)
+				}
+			},
+		},
+		{
+			name: "gauge out of bounds and missing top-level bounds plus table missing columns",
+			block: spec.ScenarioBlock{
+				Gauge: &spec.ScenarioGaugeSpec{Min: new(-3.0), Max: new(5.0)},
+				Scenarios: []spec.ScenarioItem{
+					{
+						Label: "Over Max",
+						Gauge: &spec.ScenarioGauge{Value: new(6.0)},
+					},
+					{
+						Label: "No Cols",
+						Table: &spec.ScenarioTable{Rows: [][]string{{"a"}}},
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1 (Over Max): gauge: value 6 is outside gauge range [-3, 5]",
+					Hint:      "use a value between -3 and 5 or widen top-level gauge min/max",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #2 (No Cols): table: columns is required",
+					Hint:      "set columns on this table or define shared top-level columns on the scenario block",
+				},
+			},
+		},
+		{
+			name: "scenario gauge without block-level bounds and non-finite numbers",
+			block: spec.ScenarioBlock{
+				Scenarios: []spec.ScenarioItem{
+					{
+						Label: "No Bounds",
+						Gauge: &spec.ScenarioGauge{Value: new(math.NaN())},
+					},
+					{
+						Label:   "Snippet + Lang",
+						Lang:    "go",
+						Snippet: &spec.SnippetRef{File: "a.go", Lines: "1-2"},
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1 (No Bounds): gauge: requires top-level gauge bounds",
+					Hint:      "add a top-level gauge: {min, max, label, unit} definition to the scenario block",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #1 (No Bounds): gauge: value must be a finite number",
+					Hint:      "set a finite numeric value within the top-level gauge min..max range",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "scenario #2 (Snippet + Lang): lang is only supported with inline code",
+					Hint:      "remove lang (syntax highlighting is inferred from the snippet file path)",
+				},
+			},
+			checkPost: func(t *testing.T, b *spec.ScenarioBlock) {
+				t.Helper()
+				if b.Scenarios[1].Snippet.StartLine != 0 || b.Scenarios[1].Snippet.EndLine != 0 {
+					t.Errorf("snippet bounds populated despite error: %+v", b.Scenarios[1].Snippet)
+				}
+			},
+		},
+		{
+			name: "gauge span overflow and unused block columns when all tables override columns",
+			block: spec.ScenarioBlock{
+				Gauge:   &spec.ScenarioGaugeSpec{Min: new(-1e308), Max: new(1e308)},
+				Columns: []spec.ScenarioColumn{{Label: "Unused"}},
+				Scenarios: []spec.ScenarioItem{
+					{
+						Label: "One",
+						Gauge: &spec.ScenarioGauge{Value: new(0.0)},
+						Table: &spec.ScenarioTable{
+							Columns: []spec.ScenarioColumn{{Label: "Custom"}},
+							Rows:    [][]string{{"val"}},
+						},
+					},
+					{
+						Label: "Two",
+						Body:  "second",
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "scenario",
+					Message:   "gauge: range [-1e+308, 1e+308] overflows float64 span",
+					Hint:      "choose smaller finite min and max bounds whose difference fits in float64",
+				},
+				{
+					BlockType: "scenario",
+					Message:   "columns is configured at block level but no scenario table inherits it",
+					Hint:      "add a scenario table omitting columns or remove top-level columns",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := tc.block
+			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
+				t.Errorf("ScenarioBlock.Validate() mismatch (-want +got):\n%s", diff)
 			}
 			if tc.checkPost != nil {
 				tc.checkPost(t, &b)

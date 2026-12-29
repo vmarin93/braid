@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	allowedAccentColors      = "blue, violet, teal, green, amber, rose, orange, cyan"
-	allowedMetricTones       = "neutral, positive, warning, danger"
-	allowedChartTypes        = "bar, stacked-bar, donut"
-	allowedCalloutSeverities = "info, tip, warning, danger"
-	allowedSchemaTableRoles  = "domain, join, lookup, auth, log, queue"
+	allowedAccentColors        = "blue, violet, teal, green, amber, rose, orange, cyan"
+	allowedMetricTones         = "neutral, positive, warning, danger"
+	allowedChartTypes          = "bar, stacked-bar, donut"
+	allowedCalloutSeverities   = "info, tip, warning, danger"
+	allowedSchemaTableRoles    = "domain, join, lookup, auth, log, queue"
+	allowedScenarioColumnKinds = "text, mono, chip"
 )
 
 // AccentColor selects the per-document categorical hue accent in frontmatter.
@@ -148,4 +149,29 @@ func ParseSchemaTableRole(raw string) (SchemaTableRole, error) {
 		return "", fmt.Errorf("invalid schema table role %q (allowed: %s)", raw, allowedSchemaTableRoles)
 	}
 	return role, nil
+}
+
+// ScenarioColumnKind selects display formatting for a column inside a ScenarioTable.
+type ScenarioColumnKind string
+
+const (
+	ScenarioColumnKindText ScenarioColumnKind = "text"
+	ScenarioColumnKindMono ScenarioColumnKind = "mono"
+	ScenarioColumnKindChip ScenarioColumnKind = "chip"
+)
+
+func (k ScenarioColumnKind) IsValid() bool {
+	switch k {
+	case ScenarioColumnKindText, ScenarioColumnKindMono, ScenarioColumnKindChip:
+		return true
+	}
+	return false
+}
+
+func ParseScenarioColumnKind(raw string) (ScenarioColumnKind, error) {
+	kind := ScenarioColumnKind(strings.TrimSpace(strings.ToLower(raw)))
+	if !kind.IsValid() {
+		return "", fmt.Errorf("invalid scenario column kind %q (allowed: %s)", raw, allowedScenarioColumnKinds)
+	}
+	return kind, nil
 }

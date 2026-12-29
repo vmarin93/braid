@@ -25,10 +25,11 @@ type BraidBlockCounts struct {
 	Accordions int `json:"accordions"`
 	Schemas    int `json:"schemas"`
 	Transforms int `json:"transforms"`
+	Scenarios  int `json:"scenarios"`
 }
 
 func (c BraidBlockCounts) Total() int {
-	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares + c.Accordions + c.Schemas + c.Transforms
+	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares + c.Accordions + c.Schemas + c.Transforms + c.Scenarios
 }
 
 // AuditResult summarizes deterministic checks on a generated HTML explainer (and
@@ -260,12 +261,13 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 		return res
 	}
 
-	var walk func(n *html.Node, inPopover, inSchema bool, svgDepth, preDepth int)
-	walk = func(n *html.Node, inPopover, inSchema bool, svgDepth, preDepth int) {
+	var walk func(n *html.Node, inPopover, inSchema, inScenario bool, svgDepth, preDepth int)
+	walk = func(n *html.Node, inPopover, inSchema, inScenario bool, svgDepth, preDepth int) {
 		if n.Type == html.ElementNode {
 			tag := strings.ToLower(n.Data)
 			nextInPopover := inPopover || hasClass(n, "braid-diagram-popover")
 			nextInSchema := inSchema || hasClass(n, "braid-schema")
+			nextInScenario := inScenario || hasClass(n, "braid-scenario")
 
 			checkZeroJSNode(n, tag, &res)
 			checkSelfContainedNode(n, tag, &res)
@@ -305,19 +307,19 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 				}
 			}
 
-			countBraidBlocks(n, inSchema, &res.BraidBlocks)
+			countBraidBlocks(n, inSchema, inScenario, &res.BraidBlocks)
 
 			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				walk(c, nextInPopover, nextInSchema, nextSVGDepth, nextPreDepth)
+				walk(c, nextInPopover, nextInSchema, nextInScenario, nextSVGDepth, nextPreDepth)
 			}
 			return
 		}
 
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c, inPopover, inSchema, svgDepth, preDepth)
+			walk(c, inPopover, inSchema, inScenario, svgDepth, preDepth)
 		}
 	}
-	walk(root, false, false, 0, 0)
+	walk(root, false, false, false, 0, 0)
 
 	res.ZeroJS = len(res.JSViolations) == 0
 	res.SelfContained = len(res.ExternalRefs) == 0
@@ -603,7 +605,7 @@ func isCSSIdentByte(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b >= 0x80
 }
 
-func countBraidBlocks(n *html.Node, inSchema bool, counts *BraidBlockCounts) {
+func countBraidBlocks(n *html.Node, inSchema, inScenario bool, counts *BraidBlockCounts) {
 	for _, attr := range n.Attr {
 		if !strings.EqualFold(attr.Key, "class") {
 			continue
@@ -617,7 +619,10 @@ func countBraidBlocks(n *html.Node, inSchema bool, counts *BraidBlockCounts) {
 					counts.Diagrams++
 				}
 			case "braid-chart":
-				counts.Charts++
+				// A scenario panel may embed .braid-chart; count the scenario once.
+				if !inScenario {
+					counts.Charts++
+				}
 			case "braid-cards":
 				counts.Cards++
 			case "braid-steps":
@@ -634,6 +639,8 @@ func countBraidBlocks(n *html.Node, inSchema bool, counts *BraidBlockCounts) {
 				counts.Schemas++
 			case "braid-transform":
 				counts.Transforms++
+			case "braid-scenario":
+				counts.Scenarios++
 			}
 		}
 	}

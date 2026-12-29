@@ -284,6 +284,7 @@ type renderState struct {
 	reader       SnippetReader
 	usedFeatures assets.StyleFeature
 	diagramNum   int
+	scenarioNum  int
 	diagramFonts *diagramFontRegistry
 	blockCount   int
 	diagramCount int
@@ -493,6 +494,38 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 				}
 			}
 			if strings.TrimSpace(b.Note) != "" {
+				s.usedFeatures |= assets.FeatureProse
+			}
+			if strings.Contains(string(frag), chromaPrePrefix) {
+				s.usedFeatures |= assets.FeatureSyntax
+			}
+		}
+		return frag, "", nil
+	case *spec.ScenarioBlock:
+		s.scenarioNum++
+		frag, blockErrs, err := RenderScenario(b, s.scenarioNum, s.reader)
+		if err != nil {
+			return "", "", err
+		}
+		for _, e := range blockErrs {
+			s.valErrs.Add(e)
+		}
+		if len(blockErrs) == 0 {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureScenario
+			hasProse := strings.TrimSpace(b.Note) != ""
+			for _, sc := range b.Scenarios {
+				if sc.IsSnippetBacked() {
+					s.snippetCount++
+				}
+				if sc.Chart != nil {
+					s.usedFeatures |= assets.FeatureChart
+				}
+				if strings.TrimSpace(sc.Body) != "" {
+					hasProse = true
+				}
+			}
+			if hasProse {
 				s.usedFeatures |= assets.FeatureProse
 			}
 			if strings.Contains(string(frag), chromaPrePrefix) {

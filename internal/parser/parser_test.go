@@ -1629,3 +1629,203 @@ func TestParseTransformBlockErrors(t *testing.T) {
 		t.Errorf("Parse(transform errors) mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestParseScenarioBlock(t *testing.T) {
+	src := strings.Join([]string{
+		"## Interactive Trace",
+		"",
+		"```scenario",
+		"title: Token Bucket Lifecycle",
+		"numbered: true",
+		"gauge:",
+		"  label: Bucket",
+		"  min: -3",
+		"  max: 5",
+		"  unit: tokens",
+		"columns:",
+		"  - {label: Item}",
+		"  - {label: Owner, kind: chip}",
+		"  - {label: Paid, kind: mono}",
+		"scenarios:",
+		"  - label: Full",
+		"    badge: Initialized",
+		"    tone: positive",
+		"    title: Starts at full burst",
+		"    gauge: {value: 5, note: burst}",
+		"    readouts:",
+		"      - {label: tokens, value: \"+5.0\", tone: positive}",
+		"    body: Starts at `burst`.",
+		"    lang: go",
+		"    code: lim := New(2, 5)",
+		"  - label: Debt",
+		"    active: true",
+		"    badge: Debt (-2.0)",
+		"    tone: danger",
+		"    gauge: {value: -2, tone: danger}",
+		"    chart:",
+		"      type: donut",
+		"      unit: £",
+		"      items:",
+		"        - {label: Alex, value: 7.5}",
+		"        - {label: Maya, value: 10}",
+		"    table:",
+		"      title: Ledger",
+		"      rows:",
+		"        - [Tofu, Maya, \"£5.00\"]",
+		"    snippet:",
+		"      file: internal/limiter.go",
+		"      lines: 10-20",
+		"      highlight: [14]",
+		"note: Derived from `limiter_test.go`.",
+		"```",
+	}, "\n")
+
+	got, valErrs := Parse([]byte(src))
+	if len(valErrs) > 0 {
+		t.Fatalf("Parse() unexpected validation errors: %v", valErrs)
+	}
+
+	minVal := -3.0
+	maxVal := 5.0
+	v1 := 5.0
+	v2 := -2.0
+	c1 := 7.5
+	c2 := 10.0
+
+	want := spec.Document{
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "interactive-trace",
+				Title:  "Interactive Trace",
+				Nodes: []spec.Node{
+					&spec.ScenarioBlock{
+						BlockIndex: 1,
+						SourceLine: 3,
+						Title:      "Token Bucket Lifecycle",
+						Numbered:   true,
+						Gauge: &spec.ScenarioGaugeSpec{
+							Label: "Bucket",
+							Min:   &minVal,
+							Max:   &maxVal,
+							Unit:  "tokens",
+						},
+						Columns: []spec.ScenarioColumn{
+							{Label: "Item"},
+							{Label: "Owner", Kind: spec.ScenarioColumnKindChip},
+							{Label: "Paid", Kind: spec.ScenarioColumnKindMono},
+						},
+						Scenarios: []spec.ScenarioItem{
+							{
+								Label: "Full",
+								Badge: "Initialized",
+								Tone:  spec.MetricTonePositive,
+								Title: "Starts at full burst",
+								Gauge: &spec.ScenarioGauge{Value: &v1, Note: "burst"},
+								Readouts: []spec.ScenarioReadout{
+									{Label: "tokens", Value: "+5.0", Tone: spec.MetricTonePositive},
+								},
+								Body: "Starts at `burst`.",
+								Lang: "go",
+								Code: "lim := New(2, 5)",
+							},
+							{
+								Label:  "Debt",
+								Active: true,
+								Badge:  "Debt (-2.0)",
+								Tone:   spec.MetricToneDanger,
+								Gauge:  &spec.ScenarioGauge{Value: &v2, Tone: spec.MetricToneDanger},
+								Chart: &spec.ScenarioChart{
+									Type: spec.ChartTypeDonut,
+									Unit: "£",
+									Items: []spec.ChartItem{
+										{Label: "Alex", Value: &c1},
+										{Label: "Maya", Value: &c2},
+									},
+								},
+								Table: &spec.ScenarioTable{
+									Title: "Ledger",
+									Rows:  [][]string{{"Tofu", "Maya", "£5.00"}},
+								},
+								Snippet: &spec.SnippetRef{
+									File:      "internal/limiter.go",
+									Lines:     "10-20",
+									Highlight: []int{14},
+									StartLine: 10,
+									EndLine:   20,
+								},
+							},
+						},
+						Note: "Derived from `limiter_test.go`.",
+					},
+				},
+			},
+		},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Parse(scenario) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseScenarioBlockErrors(t *testing.T) {
+	src := strings.Join([]string{
+		"## Errors",
+		"",
+		"```scenario",
+		"tabs: wrong field",
+		"scenarios:",
+		"  - {label: A, body: one}",
+		"  - {label: B, body: two}",
+		"```",
+		"",
+		"```scenario",
+		"scenarios:",
+		"  - label: Only One",
+		"```",
+		"",
+		"- nested list item",
+		"",
+		"  ```scenario",
+		"  scenarios:",
+		"    - {label: A, body: one}",
+		"    - {label: B, body: two}",
+		"  ```",
+	}, "\n")
+
+	_, gotErrs := Parse([]byte(src))
+
+	wantErrs := spec.ValidationErrors{
+		{
+			BlockIndex: 1,
+			BlockType:  "scenario",
+			Line:       4,
+			Message:    "field tabs not found in type spec.ScenarioBlock",
+			Hint:       "allowed scenario fields: title, numbered, gauge, columns, scenarios, note (scenario fields: label, active, badge, tone, title, gauge, readouts, body, chart, table, code, lang, snippet)",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "scenario",
+			Line:       10,
+			Message:    "scenario requires between 2 and 6 scenarios (got 1)",
+			Hint:       "provide between 2 and 6 scenarios",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "scenario",
+			Line:       10,
+			Message:    "scenario #1 (Only One): must include at least one content view",
+			Hint:       "add at least one of body, gauge, readouts, chart, table, code, or snippet",
+		},
+		{
+			BlockType: "scenario",
+			Line:      17,
+			Message:   "typed scenario block cannot be nested inside a list",
+			Hint:      "move the scenario fence to top level, unindented outside the list",
+		},
+	}
+
+	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
+		t.Errorf("Parse(scenario errors) mismatch (-want +got):\n%s", diff)
+	}
+}

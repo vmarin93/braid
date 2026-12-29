@@ -53,7 +53,7 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
 		}
 	})
 
-	t.Run("braid HTML excludes popover zoom duplicate SVGs and counts all 10 block types", func(t *testing.T) {
+	t.Run("braid HTML excludes popover zoom duplicate SVGs and counts all 11 block types", func(t *testing.T) {
 		t.Parallel()
 
 		doc := []byte(`<!DOCTYPE html>
@@ -86,6 +86,7 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
     </div>
   </figure>
   <figure class="braid-transform"><ol class="braid-transform-stages"><li><pre class="chroma">stage</pre></li></ol></figure>
+  <figure class="braid-scenario"><section class="braid-scenario-panel"><figure class="braid-chart braid-chart-donut"></figure></section></figure>
 </body>
 </html>`)
 
@@ -110,13 +111,14 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
 				Accordions: 1,
 				Schemas:    1,
 				Transforms: 1,
+				Scenarios:  1,
 			},
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("AuditHTML() mismatch (-want +got):\n%s", diff)
 		}
-		if got.BraidBlocks.Total() != 11 {
-			t.Errorf("BraidBlocks.Total() = %d, want 11", got.BraidBlocks.Total())
+		if got.BraidBlocks.Total() != 12 {
+			t.Errorf("BraidBlocks.Total() = %d, want 12", got.BraidBlocks.Total())
 		}
 	})
 }

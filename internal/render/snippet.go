@@ -41,12 +41,12 @@ var snippetTmpl = template.Must(template.New("snippet").Parse(
 		`{{- if .Collapsed -}}` +
 		`<details class="braid-snippet braid-snippet-collapsible">` +
 		`<summary class="braid-snippet-header">{{ template "snippet-header" . }}</summary>` +
-		`<div class="braid-snippet-code">{{ .Code }}</div>` +
+		`<div class="braid-snippet-code braid-code-frame">{{ .Code }}</div>` +
 		`</details>` +
 		`{{- else -}}` +
 		`<figure class="braid-snippet">` +
 		`<figcaption class="braid-snippet-header">{{ template "snippet-header" . }}</figcaption>` +
-		`<div class="braid-snippet-code">{{ .Code }}</div>` +
+		`<div class="braid-snippet-code braid-code-frame">{{ .Code }}</div>` +
 		`</figure>` +
 		`{{- end -}}`,
 ))

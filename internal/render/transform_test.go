@@ -92,7 +92,7 @@ func TestRenderTransform_RowsInlineCodeAndSnippet(t *testing.T) {
 		`<del class="braid-transform-del">1 × Oat Milk</del><span class="visually-hidden"> (pruned)</span>`,
 		`<del class="braid-transform-del">Unavailable</del>`,
 		`<footer class="braid-transform-stage-note">Parsed from <code>tests/fixtures/tesco.eml</code>.</footer>`,
-		`class="braid-transform-code braid-transform-code-inline"`,
+		`class="braid-transform-code braid-code-frame braid-code-inline"`,
 		`<code class="braid-transform-path">internal/parse.go</code>`,
 		`<span class="braid-transform-lines">L10–12</span>`,
 		`class="line hl"`,

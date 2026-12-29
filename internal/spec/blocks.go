@@ -113,49 +113,53 @@ func (b *ChartBlock) Validate() []ValidationError {
 		}}
 	}
 
+	return validateChart(b.BlockType(), "", &b.Type, b.Items)
+}
+
+func validateChart(blockType, fieldPrefix string, chartType *ChartType, items []ChartItem) []ValidationError {
 	var errs []ValidationError
 
-	parsed, err := ParseChartType(string(b.Type))
+	parsed, err := ParseChartType(string(*chartType))
 	if err != nil {
 		errs = append(errs, ValidationError{
-			BlockType: b.BlockType(),
-			Message:   fmt.Sprintf("invalid chart type %q", b.Type),
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sinvalid chart type %q", fieldPrefix, *chartType),
 			Hint:      "allowed: " + allowedChartTypes,
 		})
 	} else {
-		b.Type = parsed
+		*chartType = parsed
 	}
 
-	if len(b.Items) == 0 {
+	if len(items) == 0 {
 		errs = append(errs, ValidationError{
-			BlockType: b.BlockType(),
-			Message:   "items is required",
+			BlockType: blockType,
+			Message:   fieldPrefix + "items is required",
 			Hint:      "add at least one item with label and value",
 		})
 		return errs
 	}
 
-	if len(b.Items) > MaxChartItems {
+	if len(items) > MaxChartItems {
 		errs = append(errs, ValidationError{
-			BlockType: b.BlockType(),
-			Message:   fmt.Sprintf("chart supports at most %d items (got %d)", MaxChartItems, len(b.Items)),
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%schart supports at most %d items (got %d)", fieldPrefix, MaxChartItems, len(items)),
 			Hint:      fmt.Sprintf(`aggregate smaller entries into an "Other" item so the chart has at most %d items`, MaxChartItems),
 		})
 	}
 
-	for i, item := range b.Items {
+	for i, item := range items {
 		num := i + 1
 		if strings.TrimSpace(item.Label) == "" {
 			errs = append(errs, ValidationError{
-				BlockType: b.BlockType(),
-				Message:   fmt.Sprintf("item #%d: label is required", num),
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sitem #%d: label is required", fieldPrefix, num),
 				Hint:      fmt.Sprintf("add a label to item #%d", num),
 			})
 		}
 		if item.Value == nil {
 			errs = append(errs, ValidationError{
-				BlockType: b.BlockType(),
-				Message:   fmt.Sprintf("item #%d: value is required", num),
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sitem #%d: value is required", fieldPrefix, num),
 				Hint:      fmt.Sprintf("set a non-negative numeric value on item #%d", num),
 			})
 			continue
@@ -163,8 +167,8 @@ func (b *ChartBlock) Validate() []ValidationError {
 		v := *item.Value
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || math.Signbit(v) {
 			errs = append(errs, ValidationError{
-				BlockType: b.BlockType(),
-				Message:   fmt.Sprintf("item #%d: value must be a finite number >= 0", num),
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sitem #%d: value must be a finite number >= 0", fieldPrefix, num),
 				Hint:      fmt.Sprintf("set a non-negative numeric value on item #%d", num),
 			})
 		}
@@ -1199,6 +1203,513 @@ func validateTransformRows(blockType, stagePrefix string, rows []TransformRow) [
 				Message:   fmt.Sprintf("%srow #%d: label is required", stagePrefix, rowNum),
 				Hint:      fmt.Sprintf("add a label to row #%d", rowNum),
 			})
+		}
+	}
+
+	return errs
+}
+
+const (
+	// MinScenarioItems and MaxScenarioItems bound selectable scenarios so the
+	// pure-CSS :has(:checked) switcher stays compact and scannable on one row.
+	MinScenarioItems = 2
+	MaxScenarioItems = 6
+)
+
+// ScenarioBlock renders a zero-JS switcher (tabs or numbered steps) where each
+// scenario displays a synchronized combination of gauge, readouts, chart, table,
+// prose, and code or zero-echo snippet.
+type ScenarioBlock struct {
+	BlockMeta `yaml:"-"`
+	Title     string             `yaml:"title"`
+	Numbered  bool               `yaml:"numbered"`
+	Gauge     *ScenarioGaugeSpec `yaml:"gauge"`
+	Columns   []ScenarioColumn   `yaml:"columns"`
+	Scenarios []ScenarioItem     `yaml:"scenarios"`
+	Note      string             `yaml:"note"`
+}
+
+// ScenarioGaugeSpec defines shared min/max scale bounds for per-scenario gauges.
+type ScenarioGaugeSpec struct {
+	Label string   `yaml:"label"`
+	Min   *float64 `yaml:"min"`
+	Max   *float64 `yaml:"max"`
+	Unit  string   `yaml:"unit"`
+}
+
+// ScenarioItem describes one selectable scenario, step, or tab inside a ScenarioBlock.
+type ScenarioItem struct {
+	Label    string            `yaml:"label"`
+	Active   bool              `yaml:"active"`
+	Badge    string            `yaml:"badge"`
+	Tone     MetricTone        `yaml:"tone"`
+	Title    string            `yaml:"title"`
+	Gauge    *ScenarioGauge    `yaml:"gauge"`
+	Readouts []ScenarioReadout `yaml:"readouts"`
+	Body     string            `yaml:"body"`
+	Chart    *ScenarioChart    `yaml:"chart"`
+	Table    *ScenarioTable    `yaml:"table"`
+	Code     string            `yaml:"code"`
+	Lang     string            `yaml:"lang"`
+	Snippet  *SnippetRef       `yaml:"snippet"`
+}
+
+// IsSnippetBacked reports whether the scenario references a repository file slice.
+func (s ScenarioItem) IsSnippetBacked() bool {
+	return s.Snippet != nil
+}
+
+// HasCode reports whether the scenario contains an inline code block.
+func (s ScenarioItem) HasCode() bool {
+	return strings.TrimSpace(s.Code) != ""
+}
+
+// ScenarioGauge holds a single scenario's reading against the block's shared gauge bounds.
+type ScenarioGauge struct {
+	Value *float64   `yaml:"value"`
+	Note  string     `yaml:"note"`
+	Tone  MetricTone `yaml:"tone"`
+}
+
+// ScenarioReadout describes one compact metric/state card inside a scenario panel.
+type ScenarioReadout struct {
+	Label  string     `yaml:"label"`
+	Value  string     `yaml:"value"`
+	Detail string     `yaml:"detail"`
+	Tone   MetricTone `yaml:"tone"`
+}
+
+// ScenarioChart embeds a pure-CSS chart inside a scenario panel.
+type ScenarioChart struct {
+	Type  ChartType   `yaml:"type"`
+	Title string      `yaml:"title"`
+	Unit  string      `yaml:"unit"`
+	Items []ChartItem `yaml:"items"`
+}
+
+// ScenarioColumn defines one column header and display kind for a ScenarioTable.
+type ScenarioColumn struct {
+	Label string             `yaml:"label"`
+	Kind  ScenarioColumnKind `yaml:"kind"`
+}
+
+// ScenarioTable renders a data-driven table with optional mono and chip columns.
+type ScenarioTable struct {
+	Title   string           `yaml:"title"`
+	Columns []ScenarioColumn `yaml:"columns"`
+	Rows    [][]string       `yaml:"rows"`
+}
+
+func (*ScenarioBlock) node()             {}
+func (*ScenarioBlock) BlockType() string { return "scenario" }
+
+func (b *ScenarioBlock) Validate() []ValidationError {
+	if b == nil {
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
+	}
+
+	// Clear derived snippet bounds up front so failed re-validation never leaves stale line numbers.
+	for i := range b.Scenarios {
+		if b.Scenarios[i].Snippet != nil {
+			b.Scenarios[i].Snippet.StartLine = 0
+			b.Scenarios[i].Snippet.EndLine = 0
+		}
+	}
+
+	var errs []ValidationError
+
+	gaugeBoundsValid := false
+	if b.Gauge != nil {
+		gaugeErrs := validateScenarioGaugeSpec(b.BlockType(), b.Gauge)
+		errs = append(errs, gaugeErrs...)
+		gaugeBoundsValid = len(gaugeErrs) == 0
+	}
+
+	if b.Columns != nil {
+		errs = append(errs, validateScenarioColumns(b.BlockType(), "columns: ", b.Columns)...)
+	}
+
+	if len(b.Scenarios) == 0 {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   "scenarios is required",
+			Hint:      fmt.Sprintf("add between %d and %d scenarios to switch between", MinScenarioItems, MaxScenarioItems),
+		})
+		return errs
+	}
+
+	if len(b.Scenarios) < MinScenarioItems || len(b.Scenarios) > MaxScenarioItems {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   fmt.Sprintf("scenario requires between %d and %d scenarios (got %d)", MinScenarioItems, MaxScenarioItems, len(b.Scenarios)),
+			Hint:      fmt.Sprintf("provide between %d and %d scenarios", MinScenarioItems, MaxScenarioItems),
+		})
+	}
+
+	activeCount := 0
+	anyGauge := false
+	anyInheritedTable := false
+	for i := range b.Scenarios {
+		sc := &b.Scenarios[i]
+		if sc.Active {
+			activeCount++
+			if activeCount > 1 {
+				scLabel := indexedLabel(i+1, strings.TrimSpace(sc.Label))
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("scenario %s: only one scenario can set active: true", scLabel),
+					Hint:      "mark at most one scenario as active: true (or omit active to default to scenario #1)",
+				})
+			}
+		}
+		if sc.Gauge != nil {
+			anyGauge = true
+		}
+		if sc.Table != nil && sc.Table.Columns == nil {
+			anyInheritedTable = true
+		}
+		errs = append(errs, sc.validate(b.BlockType(), i+1, b.Gauge, gaugeBoundsValid, b.Columns)...)
+	}
+
+	if b.Gauge != nil && !anyGauge {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   "gauge is configured at block level but no scenario provides a gauge value",
+			Hint:      "add gauge: {value: ...} to at least one scenario or remove top-level gauge",
+		})
+	}
+	if len(b.Columns) > 0 && !anyInheritedTable {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   "columns is configured at block level but no scenario table inherits it",
+			Hint:      "add a scenario table omitting columns or remove top-level columns",
+		})
+	}
+
+	if len(errs) > 0 {
+		for i := range b.Scenarios {
+			if b.Scenarios[i].Snippet != nil {
+				b.Scenarios[i].Snippet.StartLine = 0
+				b.Scenarios[i].Snippet.EndLine = 0
+			}
+		}
+	}
+
+	return errs
+}
+
+func validateScenarioGaugeSpec(blockType string, g *ScenarioGaugeSpec) []ValidationError {
+	var errs []ValidationError
+
+	validateBound := func(name string, ptr *float64) bool {
+		switch {
+		case ptr == nil:
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("gauge: %s is required", name),
+				Hint:      "set finite numeric min and max bounds on gauge (e.g. min: 0, max: 100)",
+			})
+			return false
+		case math.IsNaN(*ptr) || math.IsInf(*ptr, 0):
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("gauge: %s must be a finite number", name),
+				Hint:      "set finite numeric min and max bounds on gauge",
+			})
+			return false
+		default:
+			return true
+		}
+	}
+
+	minValid := validateBound("min", g.Min)
+	maxValid := validateBound("max", g.Max)
+
+	if minValid && maxValid {
+		switch {
+		case *g.Min >= *g.Max:
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("gauge: min (%g) must be less than max (%g)", *g.Min, *g.Max),
+				Hint:      "set min strictly smaller than max",
+			})
+		case math.IsInf(*g.Max-*g.Min, 0):
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("gauge: range [%g, %g] overflows float64 span", *g.Min, *g.Max),
+				Hint:      "choose smaller finite min and max bounds whose difference fits in float64",
+			})
+		}
+	}
+
+	return errs
+}
+
+func validateScenarioColumns(blockType, fieldPrefix string, cols []ScenarioColumn) []ValidationError {
+	if len(cols) == 0 {
+		return []ValidationError{{
+			BlockType: blockType,
+			Message:   fieldPrefix + "must contain at least one column",
+			Hint:      "add at least one column with a label (and optional kind: text, mono, or chip)",
+		}}
+	}
+
+	var errs []ValidationError
+	for i := range cols {
+		col := &cols[i]
+		colNum := i + 1
+		if strings.TrimSpace(col.Label) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%scolumn #%d: label is required", fieldPrefix, colNum),
+				Hint:      fmt.Sprintf("add a label to column #%d", colNum),
+			})
+		}
+		if rawKind := strings.TrimSpace(string(col.Kind)); rawKind == "" {
+			col.Kind = ""
+		} else {
+			parsed, err := ParseScenarioColumnKind(rawKind)
+			if err != nil {
+				errs = append(errs, ValidationError{
+					BlockType: blockType,
+					Message:   fmt.Sprintf("%scolumn #%d: invalid kind %q", fieldPrefix, colNum, col.Kind),
+					Hint:      "allowed: " + allowedScenarioColumnKinds,
+				})
+			} else {
+				col.Kind = parsed
+			}
+		}
+	}
+	return errs
+}
+
+func (s *ScenarioItem) validate(
+	blockType string,
+	num int,
+	blockGauge *ScenarioGaugeSpec,
+	gaugeBoundsValid bool,
+	blockColumns []ScenarioColumn,
+) []ValidationError {
+	label := strings.TrimSpace(s.Label)
+	scLabel := indexedLabel(num, label)
+	prefix := fmt.Sprintf("scenario %s: ", scLabel)
+
+	var errs []ValidationError
+	if label == "" {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("scenario #%d: label is required", num),
+			Hint:      fmt.Sprintf("add a short tab/step label to scenario #%d", num),
+		})
+	}
+
+	errs = append(errs, validateOptionalMetricTone(blockType, prefix, &s.Tone)...)
+
+	if s.Gauge != nil {
+		errs = append(errs, validateScenarioGaugeValue(blockType, prefix+"gauge: ", s.Gauge, blockGauge, gaugeBoundsValid)...)
+	}
+
+	if s.Readouts != nil {
+		errs = append(errs, validateScenarioReadouts(blockType, prefix+"readouts: ", s.Readouts)...)
+	}
+
+	if s.Chart != nil {
+		errs = append(errs, validateChart(blockType, prefix+"chart: ", &s.Chart.Type, s.Chart.Items)...)
+	}
+
+	if s.Table != nil {
+		errs = append(errs, validateScenarioTable(blockType, prefix+"table: ", s.Table, blockColumns)...)
+	}
+
+	hasCode := s.Code != ""
+	hasSnippet := s.Snippet != nil
+	hasLang := strings.TrimSpace(s.Lang) != ""
+
+	switch {
+	case hasCode && hasSnippet:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   prefix + "cannot combine code and snippet in one scenario",
+			Hint:      "use either inline code (+ optional lang) or snippet (file + lines)",
+		})
+	case hasCode:
+		s.Lang = strings.TrimSpace(s.Lang)
+		if strings.TrimSpace(s.Code) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   prefix + "code must not be empty",
+				Hint:      "provide non-empty inline code or remove code",
+			})
+		}
+	case hasSnippet:
+		if hasLang {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   prefix + "lang is only supported with inline code",
+				Hint:      "remove lang (syntax highlighting is inferred from the snippet file path)",
+			})
+		}
+		errs = append(errs, s.Snippet.Validate(blockType, prefix+"snippet: ")...)
+	default:
+		if hasLang {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   prefix + "lang is only supported with inline code",
+				Hint:      "remove lang or set inline code on this scenario",
+			})
+		}
+	}
+
+	hasContent := strings.TrimSpace(s.Body) != "" ||
+		s.Gauge != nil ||
+		len(s.Readouts) > 0 ||
+		s.Chart != nil ||
+		s.Table != nil ||
+		hasCode ||
+		hasSnippet
+	if !hasContent {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   prefix + "must include at least one content view",
+			Hint:      "add at least one of body, gauge, readouts, chart, table, code, or snippet",
+		})
+	}
+
+	return errs
+}
+
+func validateOptionalMetricTone(blockType, fieldPrefix string, tone *MetricTone) []ValidationError {
+	raw := strings.TrimSpace(string(*tone))
+	if raw == "" {
+		*tone = ""
+		return nil
+	}
+	parsed, err := ParseMetricTone(raw)
+	if err != nil {
+		return []ValidationError{{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sinvalid tone %q", fieldPrefix, *tone),
+			Hint:      "allowed: " + allowedMetricTones,
+		}}
+	}
+	*tone = parsed
+	return nil
+}
+
+func validateScenarioGaugeValue(
+	blockType, fieldPrefix string,
+	g *ScenarioGauge,
+	bounds *ScenarioGaugeSpec,
+	boundsValid bool,
+) []ValidationError {
+	var errs []ValidationError
+
+	if bounds == nil {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "requires top-level gauge bounds",
+			Hint:      "add a top-level gauge: {min, max, label, unit} definition to the scenario block",
+		})
+	}
+
+	switch {
+	case g.Value == nil:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "value is required",
+			Hint:      "set a finite numeric value within the top-level gauge min..max range",
+		})
+	case math.IsNaN(*g.Value) || math.IsInf(*g.Value, 0):
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "value must be a finite number",
+			Hint:      "set a finite numeric value within the top-level gauge min..max range",
+		})
+	case boundsValid && (*g.Value < *bounds.Min || *g.Value > *bounds.Max):
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%svalue %g is outside gauge range [%g, %g]", fieldPrefix, *g.Value, *bounds.Min, *bounds.Max),
+			Hint:      fmt.Sprintf("use a value between %g and %g or widen top-level gauge min/max", *bounds.Min, *bounds.Max),
+		})
+	}
+
+	errs = append(errs, validateOptionalMetricTone(blockType, fieldPrefix, &g.Tone)...)
+	return errs
+}
+
+func validateScenarioReadouts(blockType, fieldPrefix string, readouts []ScenarioReadout) []ValidationError {
+	if len(readouts) == 0 {
+		return []ValidationError{{
+			BlockType: blockType,
+			Message:   fieldPrefix + "must contain at least one item",
+			Hint:      "add at least one readout with label and value or remove readouts",
+		}}
+	}
+
+	var errs []ValidationError
+	for i := range readouts {
+		r := &readouts[i]
+		num := i + 1
+		if strings.TrimSpace(r.Label) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sitem #%d: label is required", fieldPrefix, num),
+				Hint:      fmt.Sprintf("add a label to readout #%d", num),
+			})
+		}
+		if strings.TrimSpace(r.Value) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sitem #%d: value is required", fieldPrefix, num),
+				Hint:      fmt.Sprintf("add a value to readout #%d", num),
+			})
+		}
+		errs = append(errs, validateOptionalMetricTone(blockType, fmt.Sprintf("%sitem #%d: ", fieldPrefix, num), &r.Tone)...)
+	}
+	return errs
+}
+
+func validateScenarioTable(
+	blockType, fieldPrefix string,
+	tbl *ScenarioTable,
+	blockColumns []ScenarioColumn,
+) []ValidationError {
+	var errs []ValidationError
+
+	effectiveCols := blockColumns
+	if tbl.Columns != nil {
+		errs = append(errs, validateScenarioColumns(blockType, fieldPrefix+"columns: ", tbl.Columns)...)
+		effectiveCols = tbl.Columns
+	} else if len(blockColumns) == 0 {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "columns is required",
+			Hint:      "set columns on this table or define shared top-level columns on the scenario block",
+		})
+	}
+
+	if len(tbl.Rows) == 0 {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "rows is required",
+			Hint:      "add at least one row matching the table columns",
+		})
+		return errs
+	}
+
+	colCount := len(effectiveCols)
+	if colCount > 0 {
+		for i, row := range tbl.Rows {
+			if len(row) != colCount {
+				errs = append(errs, ValidationError{
+					BlockType: blockType,
+					Message:   fmt.Sprintf("%srow #%d has %d cells (expected %d to match columns)", fieldPrefix, i+1, len(row), colCount),
+					Hint:      fmt.Sprintf("provide exactly %d cell values per row", colCount),
+				})
+			}
 		}
 	}
 

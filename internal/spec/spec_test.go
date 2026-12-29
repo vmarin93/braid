@@ -225,6 +225,47 @@ func TestParseSchemaTableRole(t *testing.T) {
 	}
 }
 
+func TestParseScenarioColumnKind(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      string
+		want     spec.ScenarioColumnKind
+		wantErr  bool
+		wantHint string
+	}{
+		{name: "text", raw: "text", want: spec.ScenarioColumnKindText},
+		{name: "mono", raw: "mono", want: spec.ScenarioColumnKindMono},
+		{name: "chip", raw: "chip", want: spec.ScenarioColumnKindChip},
+		{name: "trims whitespace and normalizes case", raw: "  Chip \t", want: spec.ScenarioColumnKindChip},
+		{name: "empty is invalid", raw: "", wantErr: true, wantHint: "text, mono, chip"},
+		{name: "unknown kind is invalid", raw: "badge", wantErr: true, wantHint: "text, mono, chip"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := spec.ParseScenarioColumnKind(tc.raw)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("ParseScenarioColumnKind(%q) error = nil, want error", tc.raw)
+				}
+				if got != "" {
+					t.Errorf("ParseScenarioColumnKind(%q) = %q, want empty on error", tc.raw, got)
+				}
+				if !strings.Contains(err.Error(), tc.wantHint) {
+					t.Errorf("ParseScenarioColumnKind(%q) error = %q, want hint containing %q", tc.raw, err.Error(), tc.wantHint)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseScenarioColumnKind(%q) unexpected error: %v", tc.raw, err)
+			}
+			if got != tc.want {
+				t.Errorf("ParseScenarioColumnKind(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidationErrorString(t *testing.T) {
 	tests := []struct {
 		name string

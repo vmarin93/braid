@@ -67,6 +67,38 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 	if strings.Contains(transformOnly, ".braid-schema-table") {
 		t.Errorf("AssembleCSS(FeatureTransform) unexpectedly included schema styles")
 	}
+	if strings.Contains(transformOnly, ".braid-scenario-frame") {
+		t.Errorf("AssembleCSS(FeatureTransform) unexpectedly included scenario styles")
+	}
+
+	scenarioOnly := assets.AssembleCSS(assets.FeatureScenario)
+	if !strings.Contains(scenarioOnly, ".braid-scenario-frame") {
+		t.Errorf("AssembleCSS(FeatureScenario) missing scenario styles")
+	}
+	for _, want := range []string{
+		`[data-scen-opt="6"]:checked`,
+		`.braid-scenario-table thead th:first-child{inset-inline-start:0;z-index:3}`,
+		`max-block-size:min(32rem,70vh)`,
+		`forced-color-adjust:none`,
+		`content:attr(data-scen-heading)`,
+	} {
+		if !strings.Contains(scenarioOnly, want) {
+			t.Errorf("AssembleCSS(FeatureScenario) missing %q", want)
+		}
+	}
+	if strings.Contains(scenarioOnly, ".braid-transform-stage") {
+		t.Errorf("AssembleCSS(FeatureScenario) unexpectedly included transform styles")
+	}
+
+	scenarioSyntax := assets.AssembleCSS(assets.FeatureScenario | assets.FeatureSyntax)
+	for _, want := range []string{
+		`.braid-code-frame pre.chroma{`,
+		`.braid-code-inline pre.chroma{padding-inline:var(--space-4)}`,
+	} {
+		if !strings.Contains(scenarioSyntax, want) {
+			t.Errorf("AssembleCSS(FeatureScenario|FeatureSyntax) missing %q", want)
+		}
+	}
 
 	all := assets.StyleCSS
 	if len(all) <= len(coreOnly) {

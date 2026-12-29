@@ -225,7 +225,8 @@ func formatChartNumber(v float64) string {
 	if v == 0 {
 		return "0"
 	}
-	if v >= 1e15 || v < 1e-6 {
+	abs := math.Abs(v)
+	if abs >= 1e15 || abs < 1e-6 {
 		return strconv.FormatFloat(v, 'g', -1, 64)
 	}
 	return strconv.FormatFloat(v, 'f', -1, 64)
@@ -239,6 +240,9 @@ func formatChartValue(v float64, unit string) string {
 
 	switch unit {
 	case "$", "€", "£", "¥", "₹":
+		if unsigned, ok := strings.CutPrefix(num, "-"); ok {
+			return "-" + unit + unsigned
+		}
 		return unit + num
 	case "%", "¢", "°", "°C", "°F":
 		return num + unit

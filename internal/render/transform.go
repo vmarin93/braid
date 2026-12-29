@@ -73,7 +73,7 @@ var transformTmpl = template.Must(template.New("transform").Parse(
 		`<span class="braid-transform-lines">{{ .LineBadge }}</span>` +
 		`</div>` +
 		`{{- end -}}` +
-		`<div class="braid-transform-code{{ if not .Numbered }} braid-transform-code-inline{{ end }}">{{ .Code }}</div>` +
+		`<div class="braid-transform-code braid-code-frame{{ if not .Numbered }} braid-code-inline{{ end }}">{{ .Code }}</div>` +
 		`</div>` +
 		`{{- end -}}` +
 		`{{- if .Note }}<footer class="braid-transform-stage-note">{{ .Note }}</footer>{{ end -}}` +

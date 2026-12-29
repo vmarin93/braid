@@ -49,7 +49,7 @@ var compareTmpl = template.Must(template.New("compare").Parse(
 		`</span>` +
 		`{{- end -}}` +
 		`</div>` +
-		`<div class="braid-compare-code{{ if not .Numbered }} braid-compare-code-inline{{ end }}">{{ .Code }}</div>` +
+		`<div class="braid-compare-code braid-code-frame{{ if not .Numbered }} braid-code-inline{{ end }}">{{ .Code }}</div>` +
 		`</div>` +
 		`{{- end -}}` +
 		`<figure class="braid-compare" role="group" aria-label="{{ .AriaLabel }}">` +
