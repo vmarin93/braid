@@ -42,6 +42,17 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 	if strings.Contains(accordionOnly, ".braid-diagram-popover") {
 		t.Errorf("AssembleCSS(FeatureAccordion) unexpectedly included diagram styles")
 	}
+	if strings.Contains(accordionOnly, ".braid-schema-table") {
+		t.Errorf("AssembleCSS(FeatureAccordion) unexpectedly included schema styles")
+	}
+
+	schemaOnly := assets.AssembleCSS(assets.FeatureSchema)
+	if !strings.Contains(schemaOnly, ".braid-schema-table") {
+		t.Errorf("AssembleCSS(FeatureSchema) missing schema styles")
+	}
+	if strings.Contains(schemaOnly, ".braid-diagram-popover") {
+		t.Errorf("AssembleCSS(FeatureSchema) unexpectedly included diagram styles")
+	}
 
 	all := assets.StyleCSS
 	if len(all) <= len(coreOnly) {

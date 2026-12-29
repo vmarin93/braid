@@ -53,7 +53,7 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
 		}
 	})
 
-	t.Run("braid HTML excludes popover zoom duplicate SVGs and counts all 8 block types", func(t *testing.T) {
+	t.Run("braid HTML excludes popover zoom duplicate SVGs and counts all 9 block types", func(t *testing.T) {
 		t.Parallel()
 
 		doc := []byte(`<!DOCTYPE html>
@@ -75,6 +75,16 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
   <details class="braid-snippet braid-snippet-collapsible"><pre class="chroma">more</pre></details>
   <figure class="braid-compare"><pre class="chroma">before</pre><pre class="chroma">after</pre></figure>
   <figure class="braid-accordion"><details class="braid-accordion-item"><summary>Deep dive</summary><p>Details</p></details></figure>
+  <figure class="braid-schema">
+    <div class="braid-schema-erd">
+      <figure class="braid-diagram">
+        <div class="braid-diagram-canvas"><svg viewBox="0 0 10 10"></svg></div>
+        <dialog class="braid-diagram-popover" popover="auto">
+          <div class="braid-diagram-popover-canvas"><svg viewBox="0 0 10 10"></svg></div>
+        </dialog>
+      </figure>
+    </div>
+  </figure>
 </body>
 </html>`)
 
@@ -83,13 +93,13 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
 			HTMLBytes:      len(doc),
 			ZeroJS:         true,
 			SelfContained:  true,
-			SVGCount:       1, // popover zoom copy is excluded
+			SVGCount:       2, // standalone diagram + schema ERD (both popover copies excluded)
 			HasStyle:       true,
 			HeadingCount:   1,
 			DetailsCount:   2,
 			CodeBlockCount: 4,
 			BraidBlocks: BraidBlockCounts{
-				Diagrams:   1,
+				Diagrams:   1, // nested schema ERD does not double-count as a separate diagram block
 				Charts:     1,
 				Cards:      1,
 				Steps:      1,
@@ -97,13 +107,14 @@ func TestAuditHTML_CleanBaselineAndBraid(t *testing.T) {
 				Snippets:   2,
 				Compares:   1,
 				Accordions: 1,
+				Schemas:    1,
 			},
 		}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("AuditHTML() mismatch (-want +got):\n%s", diff)
 		}
-		if got.BraidBlocks.Total() != 9 {
-			t.Errorf("BraidBlocks.Total() = %d, want 9", got.BraidBlocks.Total())
+		if got.BraidBlocks.Total() != 10 {
+			t.Errorf("BraidBlocks.Total() = %d, want 10", got.BraidBlocks.Total())
 		}
 	})
 }

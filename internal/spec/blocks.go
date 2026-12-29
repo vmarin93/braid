@@ -640,3 +640,338 @@ func (b *AccordionBlock) Validate() []ValidationError {
 
 	return errs
 }
+
+// SchemaBlock renders a data-driven ERD (when foreign keys exist) paired with
+// per-table schema cards and an optional trailing Markdown note.
+type SchemaBlock struct {
+	BlockMeta `yaml:"-"`
+	Title     string        `yaml:"title"`
+	Tables    []SchemaTable `yaml:"tables"`
+	Note      string        `yaml:"note"`
+}
+
+// SchemaTable describes one database table or collection inside a SchemaBlock.
+type SchemaTable struct {
+	Name    string          `yaml:"name"`
+	Role    SchemaTableRole `yaml:"role"`
+	Note    string          `yaml:"note"`
+	Columns []SchemaColumn  `yaml:"columns"`
+}
+
+// SchemaColumn describes one column or field inside a SchemaTable.
+type SchemaColumn struct {
+	Name string `yaml:"name"`
+	Type string `yaml:"type"`
+	PK   bool   `yaml:"pk"`
+	FK   string `yaml:"fk"`
+	Note string `yaml:"note"`
+}
+
+// SchemaForeignKey describes a resolved foreign-key edge within a SchemaBlock.
+type SchemaForeignKey struct {
+	ChildTableIndex  int
+	ColumnIndex      int
+	ParentTableIndex int
+	TargetTable      string
+	TargetColumn     string
+}
+
+func (*SchemaBlock) node()             {}
+func (*SchemaBlock) BlockType() string { return "schema" }
+
+type schemaTableIndex struct {
+	tableIndex    int
+	canonicalName string
+	colsByLower   map[string]string
+	colNames      []string
+}
+
+// ResolveForeignKeys resolves all valid foreign-key references across b.Tables
+// in one pure pass, sharing the exact matching rules enforced by Validate().
+func (b *SchemaBlock) ResolveForeignKeys() []SchemaForeignKey {
+	if b == nil || len(b.Tables) == 0 {
+		return nil
+	}
+	tablesByLower, tableNames := b.indexTables()
+	fks, _ := b.resolveFKs(tablesByLower, tableNames)
+	return fks
+}
+
+func (b *SchemaBlock) Validate() []ValidationError {
+	if b == nil {
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
+	}
+
+	if len(b.Tables) == 0 {
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "tables is required",
+			Hint:      "add at least one table with name and columns",
+		}}
+	}
+
+	var errs []ValidationError
+	tablesByLower := make(map[string]*schemaTableIndex, len(b.Tables))
+	tableNames := make([]string, 0, len(b.Tables))
+
+	// Pass 1: validate tables, roles, and columns while building the lookup index for Pass 2.
+	for i := range b.Tables {
+		tbl := &b.Tables[i]
+		tblNum := i + 1
+		name := strings.TrimSpace(tbl.Name)
+		tblLabel := indexedLabel(tblNum, name)
+
+		var idx *schemaTableIndex
+		if name == "" {
+			errs = append(errs, ValidationError{
+				BlockType: b.BlockType(),
+				Message:   fmt.Sprintf("table #%d: name is required", tblNum),
+				Hint:      fmt.Sprintf("add a name to table #%d", tblNum),
+			})
+		} else {
+			lowerName := strings.ToLower(name)
+			if _, exists := tablesByLower[lowerName]; exists {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: duplicate table name", tblLabel),
+					Hint:      "use unique table names within a schema block",
+				})
+			} else {
+				idx = &schemaTableIndex{
+					tableIndex:    i,
+					canonicalName: name,
+					colsByLower:   make(map[string]string, len(tbl.Columns)),
+					colNames:      make([]string, 0, len(tbl.Columns)),
+				}
+				tablesByLower[lowerName] = idx
+				tableNames = append(tableNames, name)
+			}
+		}
+
+		roleRaw := strings.TrimSpace(string(tbl.Role))
+		if roleRaw == "" {
+			tbl.Role = ""
+		} else {
+			parsedRole, err := ParseSchemaTableRole(roleRaw)
+			if err != nil {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: invalid role %q", tblLabel, tbl.Role),
+					Hint:      "allowed: " + allowedSchemaTableRoles,
+				})
+			} else {
+				tbl.Role = parsedRole
+			}
+		}
+
+		if len(tbl.Columns) == 0 {
+			errs = append(errs, ValidationError{
+				BlockType: b.BlockType(),
+				Message:   fmt.Sprintf("table %s: columns is required", tblLabel),
+				Hint:      fmt.Sprintf("add at least one column with name and type to table %s", tblLabel),
+			})
+			continue
+		}
+
+		seenCols := make(map[string]bool, len(tbl.Columns))
+		for j := range tbl.Columns {
+			col := &tbl.Columns[j]
+			colNum := j + 1
+			colName := strings.TrimSpace(col.Name)
+			colLabel := indexedLabel(colNum, colName)
+
+			if colName == "" {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: column #%d: name is required", tblLabel, colNum),
+					Hint:      fmt.Sprintf("add a name to column #%d in table %s", colNum, tblLabel),
+				})
+			} else {
+				lowerCol := strings.ToLower(colName)
+				if seenCols[lowerCol] {
+					errs = append(errs, ValidationError{
+						BlockType: b.BlockType(),
+						Message:   fmt.Sprintf("table %s: column %s: duplicate column name", tblLabel, colLabel),
+						Hint:      fmt.Sprintf("use unique column names inside table %s", tblLabel),
+					})
+				} else {
+					seenCols[lowerCol] = true
+					if idx != nil {
+						idx.colsByLower[lowerCol] = colName
+						idx.colNames = append(idx.colNames, colName)
+					}
+				}
+			}
+
+			if strings.TrimSpace(col.Type) == "" {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: column %s: type is required", tblLabel, colLabel),
+					Hint:      fmt.Sprintf("add a column type (e.g. UUID, INT, TEXT) to column %s in table %s", colLabel, tblLabel),
+				})
+			}
+		}
+	}
+
+	// Pass 2: resolve all foreign keys against the full table/column index so forward references work.
+	_, fkErrs := b.resolveFKs(tablesByLower, tableNames)
+	errs = append(errs, fkErrs...)
+
+	return errs
+}
+
+func (b *SchemaBlock) indexTables() (map[string]*schemaTableIndex, []string) {
+	tablesByLower := make(map[string]*schemaTableIndex, len(b.Tables))
+	tableNames := make([]string, 0, len(b.Tables))
+
+	for i := range b.Tables {
+		tbl := &b.Tables[i]
+		name := strings.TrimSpace(tbl.Name)
+		if name == "" {
+			continue
+		}
+		lowerName := strings.ToLower(name)
+		if _, exists := tablesByLower[lowerName]; exists {
+			continue
+		}
+
+		idx := &schemaTableIndex{
+			tableIndex:    i,
+			canonicalName: name,
+			colsByLower:   make(map[string]string, len(tbl.Columns)),
+			colNames:      make([]string, 0, len(tbl.Columns)),
+		}
+		for _, col := range tbl.Columns {
+			colName := strings.TrimSpace(col.Name)
+			if colName == "" {
+				continue
+			}
+			lowerCol := strings.ToLower(colName)
+			if _, exists := idx.colsByLower[lowerCol]; !exists {
+				idx.colsByLower[lowerCol] = colName
+				idx.colNames = append(idx.colNames, colName)
+			}
+		}
+		tablesByLower[lowerName] = idx
+		tableNames = append(tableNames, name)
+	}
+
+	return tablesByLower, tableNames
+}
+
+func (b *SchemaBlock) resolveFKs(
+	tablesByLower map[string]*schemaTableIndex,
+	tableNames []string,
+) ([]SchemaForeignKey, []ValidationError) {
+	definedTablesHint := "add the referenced table to tables"
+	if len(tableNames) > 0 {
+		definedTablesHint = "defined tables: " + strings.Join(tableNames, ", ")
+	}
+
+	var fks []SchemaForeignKey
+	var errs []ValidationError
+
+	for i := range b.Tables {
+		tbl := &b.Tables[i]
+		tblName := strings.TrimSpace(tbl.Name)
+		tblLabel := indexedLabel(i+1, tblName)
+
+		for j := range tbl.Columns {
+			col := &tbl.Columns[j]
+			rawFK := strings.TrimSpace(col.FK)
+			if rawFK == "" {
+				continue
+			}
+
+			colName := strings.TrimSpace(col.Name)
+			colLabel := indexedLabel(j+1, colName)
+
+			// Exact table match first (supports table names containing dots such as "auth.users").
+			if target, ok := tablesByLower[strings.ToLower(rawFK)]; ok {
+				fks = append(fks, SchemaForeignKey{
+					ChildTableIndex:  i,
+					ColumnIndex:      j,
+					ParentTableIndex: target.tableIndex,
+					TargetTable:      target.canonicalName,
+				})
+				continue
+			}
+
+			targetTableRaw, targetColRaw, hasDot := strings.CutLast(rawFK, ".")
+			if !hasDot {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: column %s: unknown fk target table %q", tblLabel, colLabel, rawFK),
+					Hint:      definedTablesHint,
+				})
+				continue
+			}
+
+			targetTableRaw = strings.TrimSpace(targetTableRaw)
+			targetColRaw = strings.TrimSpace(targetColRaw)
+			if targetTableRaw == "" || targetColRaw == "" {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: column %s: invalid fk target %q", tblLabel, colLabel, rawFK),
+					Hint:      "use <table> or <table.column> (" + definedTablesHint + ")",
+				})
+				continue
+			}
+
+			target, ok := tablesByLower[strings.ToLower(targetTableRaw)]
+			if !ok {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: column %s: unknown fk target table %q", tblLabel, colLabel, targetTableRaw),
+					Hint:      definedTablesHint,
+				})
+				continue
+			}
+
+			canonicalCol, colOK := target.colsByLower[strings.ToLower(targetColRaw)]
+			if !colOK {
+				hint := fmt.Sprintf("use fk: %s or a column defined on %s", target.canonicalName, target.canonicalName)
+				if len(target.colNames) > 0 {
+					hint = fmt.Sprintf("columns on %s: %s (or use fk: %s)", target.canonicalName, strings.Join(target.colNames, ", "), target.canonicalName)
+				}
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: column %s: unknown fk target column %q on table %q", tblLabel, colLabel, targetColRaw, target.canonicalName),
+					Hint:      hint,
+				})
+				continue
+			}
+
+			if tblName != "" && colName != "" &&
+				strings.EqualFold(target.canonicalName, tblName) &&
+				strings.EqualFold(canonicalCol, colName) {
+				errs = append(errs, ValidationError{
+					BlockType: b.BlockType(),
+					Message:   fmt.Sprintf("table %s: column %s: fk cannot reference itself", tblLabel, colLabel),
+					Hint:      "point fk to a primary or unique key column (e.g. id)",
+				})
+				continue
+			}
+
+			fks = append(fks, SchemaForeignKey{
+				ChildTableIndex:  i,
+				ColumnIndex:      j,
+				ParentTableIndex: target.tableIndex,
+				TargetTable:      target.canonicalName,
+				TargetColumn:     canonicalCol,
+			})
+		}
+	}
+
+	return fks, errs
+}
+
+func indexedLabel(num int, name string) string {
+	if name == "" {
+		return fmt.Sprintf("#%d", num)
+	}
+	return fmt.Sprintf("#%d (%s)", num, name)
+}

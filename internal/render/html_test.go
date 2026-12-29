@@ -864,6 +864,7 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 				".braid-snippet{",
 				".braid-compare{",
 				".braid-accordion-item{",
+				".braid-schema-table{",
 				".braid-diagram-popover",
 				"pre.chroma{",
 			},
@@ -1008,7 +1009,80 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 				".braid-callout{",
 				".braid-snippet{",
 				".braid-accordion-item{",
+				".braid-schema-table{",
 			},
+		},
+		{
+			name: "schema without foreign keys or note enables only schema CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Flat Schema"},
+				IntroNodes: []spec.Node{
+					&spec.SchemaBlock{
+						Title: "Settings",
+						Tables: []spec.SchemaTable{
+							{
+								Name:    "settings",
+								Role:    spec.SchemaTableRoleLookup,
+								Columns: []spec.SchemaColumn{{Name: "key", Type: "TEXT", PK: true}},
+							},
+						},
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-schema-table{"},
+			absentInHead: []string{".braid-diagram-popover", ".braid-prose{", "pre.chroma{", ".braid-accordion-item{"},
+		},
+		{
+			name: "schema with foreign keys and note enables schema, diagram, and prose CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Relational Schema"},
+				IntroNodes: []spec.Node{
+					&spec.SchemaBlock{
+						Title: "Data Model",
+						Tables: []spec.SchemaTable{
+							{
+								Name:    "users",
+								Role:    spec.SchemaTableRoleAuth,
+								Columns: []spec.SchemaColumn{{Name: "id", Type: "UUID", PK: true}},
+							},
+							{
+								Name: "orders",
+								Role: spec.SchemaTableRoleDomain,
+								Columns: []spec.SchemaColumn{
+									{Name: "id", Type: "SERIAL", PK: true},
+									{Name: "user_id", Type: "UUID", FK: "users.id"},
+								},
+							},
+						},
+						Note: "Enforced with `ON DELETE CASCADE`.",
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-schema-table{", ".braid-diagram-popover", ".braid-prose{"},
+			absentInHead: []string{"pre.chroma{", ".braid-cards-grid{", ".braid-accordion-item{"},
+		},
+		{
+			name: "schema note with fenced code block enables syntax CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Schema Note Code"},
+				IntroNodes: []spec.Node{
+					&spec.SchemaBlock{
+						Tables: []spec.SchemaTable{
+							{
+								Name:    "events",
+								Role:    spec.SchemaTableRoleLog,
+								Columns: []spec.SchemaColumn{{Name: "id", Type: "BIGSERIAL", PK: true}},
+							},
+						},
+						Note: "Trigger:\n\n```sql\nCREATE TRIGGER set_updated_at BEFORE UPDATE ON events;\n```",
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-schema-table{", ".braid-prose{", ".braid-prose pre.chroma{"},
+			absentInHead: []string{".braid-diagram-popover", ".braid-cards-grid{", ".braid-accordion-item{"},
 		},
 	}
 
@@ -1040,5 +1114,64 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRender_SchemaSharesDiagramIDsAndHoistedFonts(t *testing.T) {
+	t.Parallel()
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{Title: "Diagram + Schema", Accent: spec.AccentColorGreen},
+		IntroNodes: []spec.Node{
+			&spec.DiagramBlock{
+				BlockIndex: 1,
+				SourceLine: 1,
+				Source:     "a.class: entry\nb.class: core\na -> b: calls",
+			},
+			&spec.SchemaBlock{
+				BlockIndex: 2,
+				SourceLine: 10,
+				Title:      "Persistence",
+				Tables: []spec.SchemaTable{
+					{
+						Name:    "users",
+						Role:    spec.SchemaTableRoleAuth,
+						Columns: []spec.SchemaColumn{{Name: "id", Type: "UUID", PK: true}},
+					},
+					{
+						Name: "purchases",
+						Role: spec.SchemaTableRoleDomain,
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "SERIAL", PK: true},
+							{Name: "user_id", Type: "UUID", FK: "users.id"},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, nil)
+	if err != nil || len(valErrs) > 0 {
+		t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+	}
+	assertValidZeroJSHTML(t, res.HTML)
+
+	if res.BlockCount != 2 || res.DiagramCount != 2 {
+		t.Errorf("counts = (blocks=%d, diagrams=%d), want (2, 2)", res.BlockCount, res.DiagramCount)
+	}
+
+	head, body, ok := strings.Cut(string(res.HTML), "<body>")
+	if !ok {
+		t.Fatal("rendered HTML missing <body>")
+	}
+	if strings.Contains(body, "@font-face") {
+		t.Errorf("expected zero @font-face declarations in <body>")
+	}
+	if got := strings.Count(head, "@font-face{font-family:braid-d2-font-regular;"); got != 1 {
+		t.Errorf("regular @font-face count in <head> = %d, want 1", got)
+	}
+	if !strings.Contains(body, `id="d2-zoom-1"`) || !strings.Contains(body, `id="d2-zoom-2"`) {
+		t.Errorf("expected distinct popover IDs d2-zoom-1 and d2-zoom-2 across d2 and schema blocks")
 	}
 }

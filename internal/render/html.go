@@ -359,7 +359,7 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 		return frag, "", nil
 	case *spec.DiagramBlock:
 		s.diagramNum++
-		frag, blockErrs, err := renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false)
+		frag, blockErrs, err := renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false, "")
 		if err != nil {
 			return "", "", err
 		}
@@ -450,6 +450,30 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 		s.usedFeatures |= assets.FeatureAccordion | assets.FeatureProse
 		if strings.Contains(string(frag), chromaPrePrefix) {
 			s.usedFeatures |= assets.FeatureSyntax
+		}
+		return frag, "", nil
+	case *spec.SchemaBlock:
+		frag, hasERD, blockErrs, err := renderSchema(s.ctx, b, &s.diagramNum, s.diagramFonts, false)
+		if err != nil {
+			return "", "", err
+		}
+		for _, e := range blockErrs {
+			s.valErrs.Add(e)
+		}
+		if len(blockErrs) == 0 {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureSchema
+			if hasERD {
+				s.diagramCount++
+				s.usedFeatures |= assets.FeatureDiagram
+				collectElementIDs(string(frag), s.emittedIDs)
+			}
+			if strings.TrimSpace(b.Note) != "" {
+				s.usedFeatures |= assets.FeatureProse
+				if strings.Contains(string(frag), chromaPrePrefix) {
+					s.usedFeatures |= assets.FeatureSyntax
+				}
+			}
 		}
 		return frag, "", nil
 	default:

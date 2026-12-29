@@ -9,31 +9,31 @@ description: >-
 
 # Braid Visual Explainers
 
-Turn dense code into a scannable walkthrough with Braid blocks (`d2`, `compare`, `steps`, `cards`, `snippet`, `accordion`).
+Build scannable zero-JS walkthroughs with Braid blocks (`d2`, `schema`, `compare`, `steps`, `cards`, `snippet`, `accordion`).
 
 ## Workflow
-1. Read source **once with line numbers** (`nl -ba <file>` or `grep -n` + `sed -n 'A,Bp'`).
+1. Read source once with line numbers (`nl -ba <file>` or `grep -n` + `sed -n 'A,Bp'`).
 2. Write `.braid/<slug>.md` (lowercase hyphenated slug).
-3. Run `braid build <slug>` (validates all blocks/diagrams/snippets and guarantees zero-JS HTML — skip `--help`, `--version`, `braid validate`, `<script` greps).
+3. Run `braid build <slug>` (validates everything and guarantees zero-JS HTML — skip `--help`, `braid validate`, `<script` greps).
 4. Fix all reported errors in one edit and rebuild.
 
 ## Rules & Block Discipline
-- **Zero-echo code:** Reference repo code via `snippet` or file-backed `compare` sides (`file` + `lines`, forward slashes). Never paste repo source into Markdown fences; keep regular fences for CLI/pseudocode.
-- **Purposeful visuals:** All visual blocks (`metrics`, `chart`, `cards`, `callout`, `compare`, `accordion`) are optional — never add filler.
-- **Frontmatter `metrics`:** Operational constraints only; ban vanity KPIs (LOC/file/node counts, `"0 bytes JS"`). Omit unless constraints apply.
-- **Block guardrails:**
+- **Zero-echo code:** Reference repo code via `snippet` or file-backed `compare` (`file` + `lines`, forward slashes). Keep normal fences for CLI/pseudocode only.
+- **Purposeful visuals:** All visual blocks are optional — never add filler.
+  - `metrics`: Operational constraints only; ban vanity KPIs (LOC/file/node counts, `"0 bytes JS"`).
   - `chart`: Quantitative runtime/domain data only (latency, cost, tokens), never LOC/file counts.
   - `cards`: Distinct conceptual contracts only, never file inventories or forced `quirk:` notes.
-  - `accordion`: Deep dives, invariants, test coverage, trade-offs; write `title` as a question/sentence (closed by default unless `open: true`).
+  - `schema`: Data models — generates ERD from `fk:` + table cards from one YAML source (no duplicate `d2` ERD). Optional `role`: `domain|join|lookup|auth|log|queue`.
+  - `accordion`: Deep dives, invariants, tests, trade-offs; write `title` as a question/sentence (closed unless `open: true`).
   - `callout`: Avoid `danger`/`warning` in Code Explainers; put trade-offs in `compare`'s `why:` or `accordion`.
-- **Syntax & numbering:** Top-level typed fences only (never in lists). Typed YAML rejects unknown keys, bad enums, and `&`/`*` aliases; use `>` scalars for prose with `: `. `title`/`subtitle` are plain text; Markdown works in bodies (`why:`, `detail:`, `summary:`, `body:`). Braid auto-numbers `##` headings (`01`, `02`, ...) — never prefix `1.` or `Chapter 1:`. No raw HTML or `<script>`.
+- **Syntax:** Top-level typed fences only (never in lists). Strict YAML rejects unknown keys, bad enums, and `&`/`*` aliases; use `>` scalars for prose with `: `. `title`/`subtitle` are plain text; Markdown works in bodies (`why:`, `detail:`, `summary:`, `body:`, `note:`). Auto-numbered `##` headings — never prefix `1.` or `Chapter 1:`. No raw HTML or `<script>`.
 
 ## Weave: Code Explainer
-1. **Intro (2-3 sentences):** How the module serves its goal; keep single-module explainers technical.
-2. **Callers & Contract:** Who invokes it, inputs/outputs, and downstream consumers.
-3. **Triaged Concepts (1-3 max, if load-bearing):** `compare` for **Naive vs. Actual** *or* **Anti-Pattern vs. Idiomatic**, with `why:`.
-4. **Data-Transformation Journey (`##` Chapters):** Trace flow across unnumbered `##` chapters using `snippet` (`highlight` key lines; `collapsed: true` for helpers), `steps`, `cards`, and `d2` (`<= 8-10` nodes, semantic classes instead of hex `style.fill`, `\n`-wrapped labels; `direction: down` for 5+ step/branching flows, `direction: right` for compact 3-4 column views).
-5. **Edge Cases & Deep Dives:** Close with a Markdown table (`Edge Case | Where Handled | Why It Matters`) and/or an `accordion` for invariants, test coverage, and trade-offs.
+1. **Intro (2-3 sentences):** Module goal and scope.
+2. **Callers & Contract:** Invokers, inputs/outputs, downstream consumers.
+3. **Triaged Concepts (1-3 max):** `compare` (**Naive vs. Actual** or **Anti-Pattern vs. Idiomatic**) with `why:`.
+4. **Journey (`##` Chapters):** Trace flow using `snippet` (`highlight` key lines; `collapsed: true` for helpers), `steps`, `cards`, `schema`, and `d2` (`<= 8-10` nodes, semantic classes over hex `style.fill`, `\n`-wrapped labels; `direction: down` for 5+ step/branching flows, `direction: right` for 3-4 columns).
+5. **Edge Cases & Deep Dives:** Markdown table (`Edge Case | Where Handled | Why It Matters`) and/or `accordion`.
 
 ## Block Reference
 
@@ -49,7 +49,7 @@ metrics:
     tone: neutral
 ```
 
-`d2` built-in classes: `entry`, `core`, `related`, `aux`, `store` (cylinder), `external` (dashed), `danger`, `async` (dashed edge).
+`d2` classes: `entry`, `core`, `related`, `aux`, `store`, `external`, `danger`, `async`.
 
 ```d2
 direction: right
@@ -67,7 +67,7 @@ highlight: [14, 18]
 collapsed: false
 ```
 
-`compare` side: `code` (+ optional `lang`) OR `file` + `lines` (+ optional `highlight`).
+`compare` side: `code` (+ `lang`) OR `file` + `lines` (+ `highlight`).
 
 ```compare
 title: Thin entrypoint vs. process exit
@@ -75,16 +75,14 @@ before:
   title: Anti-Pattern
   subtitle: Hard to test, skips defers
   lang: go
-  code: |
-    func main() { os.Exit(2) }
+  code: func main() { os.Exit(2) }
 after:
   title: Idiomatic
   subtitle: Injectable, returns exit code
   file: path/to/main.go
   lines: 10-15
   highlight: [12]
-why: >
-  Preserves defers, enables in-process tests, and safely handles `Scale: -1.0`.
+why: Preserves defers and enables in-process tests.
 ```
 
 ```cards
@@ -119,14 +117,37 @@ items:
 ```callout
 severity: info
 title: Operational note
-body: Reserve callouts for rare info notes or non-explainer reviews.
+body: Reserve callouts for rare notes or non-explainer reviews.
 ```
 
 ```accordion
-title: Deep Dives & Trade-offs
+title: Deep Dives
 items:
   - title: Why totals use int64 minor units instead of floats
-    body: >
-      Integer cents avoid IEEE-754 drift; `FormatMoney` uses `uint64` math so
-      `math.MinInt64` formats safely.
+    body: Integer cents avoid IEEE-754 drift.
+```
+
+`schema` (`role`: `domain|join|lookup|auth|log|queue`; `fk`: `table` or `table.column`):
+
+```schema
+title: Data Model
+tables:
+  - name: users
+    role: auth
+    columns:
+      - name: id
+        type: UUID
+        pk: true
+  - name: orders
+    role: domain
+    note: "`UNIQUE(user_id, ref)`"
+    columns:
+      - name: id
+        type: SERIAL
+        pk: true
+      - name: user_id
+        type: UUID
+        fk: users.id
+        note: CASCADE
+note: Timestamps maintained by trigger.
 ```

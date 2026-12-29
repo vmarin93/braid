@@ -10,6 +10,7 @@ const (
 	allowedMetricTones       = "neutral, positive, warning, danger"
 	allowedChartTypes        = "bar, stacked-bar, donut"
 	allowedCalloutSeverities = "info, tip, warning, danger"
+	allowedSchemaTableRoles  = "domain, join, lookup, auth, log, queue"
 )
 
 // AccentColor selects the per-document categorical hue accent in frontmatter.
@@ -118,4 +119,33 @@ func ParseCalloutSeverity(raw string) (CalloutSeverity, error) {
 		return "", fmt.Errorf("invalid callout severity %q (allowed: %s)", raw, allowedCalloutSeverities)
 	}
 	return sev, nil
+}
+
+// SchemaTableRole classifies the architectural role of a table inside a SchemaBlock.
+type SchemaTableRole string
+
+const (
+	SchemaTableRoleDomain SchemaTableRole = "domain"
+	SchemaTableRoleJoin   SchemaTableRole = "join"
+	SchemaTableRoleLookup SchemaTableRole = "lookup"
+	SchemaTableRoleAuth   SchemaTableRole = "auth"
+	SchemaTableRoleLog    SchemaTableRole = "log"
+	SchemaTableRoleQueue  SchemaTableRole = "queue"
+)
+
+func (r SchemaTableRole) IsValid() bool {
+	switch r {
+	case SchemaTableRoleDomain, SchemaTableRoleJoin, SchemaTableRoleLookup,
+		SchemaTableRoleAuth, SchemaTableRoleLog, SchemaTableRoleQueue:
+		return true
+	}
+	return false
+}
+
+func ParseSchemaTableRole(raw string) (SchemaTableRole, error) {
+	role := SchemaTableRole(strings.TrimSpace(strings.ToLower(raw)))
+	if !role.IsValid() {
+		return "", fmt.Errorf("invalid schema table role %q (allowed: %s)", raw, allowedSchemaTableRoles)
+	}
+	return role, nil
 }

@@ -23,10 +23,11 @@ type BraidBlockCounts struct {
 	Snippets   int `json:"snippets"`
 	Compares   int `json:"compares"`
 	Accordions int `json:"accordions"`
+	Schemas    int `json:"schemas"`
 }
 
 func (c BraidBlockCounts) Total() int {
-	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares + c.Accordions
+	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares + c.Accordions + c.Schemas
 }
 
 // AuditResult summarizes deterministic checks on a generated HTML explainer (and
@@ -258,11 +259,12 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 		return res
 	}
 
-	var walk func(n *html.Node, inPopover bool, svgDepth, preDepth int)
-	walk = func(n *html.Node, inPopover bool, svgDepth, preDepth int) {
+	var walk func(n *html.Node, inPopover, inSchema bool, svgDepth, preDepth int)
+	walk = func(n *html.Node, inPopover, inSchema bool, svgDepth, preDepth int) {
 		if n.Type == html.ElementNode {
 			tag := strings.ToLower(n.Data)
 			nextInPopover := inPopover || hasClass(n, "braid-diagram-popover")
+			nextInSchema := inSchema || hasClass(n, "braid-schema")
 
 			checkZeroJSNode(n, tag, &res)
 			checkSelfContainedNode(n, tag, &res)
@@ -302,19 +304,19 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 				}
 			}
 
-			countBraidBlocks(n, &res.BraidBlocks)
+			countBraidBlocks(n, inSchema, &res.BraidBlocks)
 
 			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				walk(c, nextInPopover, nextSVGDepth, nextPreDepth)
+				walk(c, nextInPopover, nextInSchema, nextSVGDepth, nextPreDepth)
 			}
 			return
 		}
 
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c, inPopover, svgDepth, preDepth)
+			walk(c, inPopover, inSchema, svgDepth, preDepth)
 		}
 	}
-	walk(root, false, 0, 0)
+	walk(root, false, false, 0, 0)
 
 	res.ZeroJS = len(res.JSViolations) == 0
 	res.SelfContained = len(res.ExternalRefs) == 0
@@ -600,7 +602,7 @@ func isCSSIdentByte(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b >= 0x80
 }
 
-func countBraidBlocks(n *html.Node, counts *BraidBlockCounts) {
+func countBraidBlocks(n *html.Node, inSchema bool, counts *BraidBlockCounts) {
 	for _, attr := range n.Attr {
 		if !strings.EqualFold(attr.Key, "class") {
 			continue
@@ -608,7 +610,11 @@ func countBraidBlocks(n *html.Node, counts *BraidBlockCounts) {
 		for cls := range strings.FieldsSeq(attr.Val) {
 			switch cls {
 			case "braid-diagram":
-				counts.Diagrams++
+				// A schema block's generated ERD nests .braid-diagram; count the
+				// schema once rather than double-counting it as a separate diagram block.
+				if !inSchema {
+					counts.Diagrams++
+				}
 			case "braid-chart":
 				counts.Charts++
 			case "braid-cards":
@@ -623,6 +629,8 @@ func countBraidBlocks(n *html.Node, counts *BraidBlockCounts) {
 				counts.Compares++
 			case "braid-accordion":
 				counts.Accordions++
+			case "braid-schema":
+				counts.Schemas++
 			}
 		}
 	}

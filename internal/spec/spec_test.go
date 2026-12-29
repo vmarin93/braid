@@ -181,6 +181,50 @@ func TestParseCalloutSeverity(t *testing.T) {
 	}
 }
 
+func TestParseSchemaTableRole(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      string
+		want     spec.SchemaTableRole
+		wantErr  bool
+		wantHint string
+	}{
+		{name: "domain", raw: "domain", want: spec.SchemaTableRoleDomain},
+		{name: "join", raw: "join", want: spec.SchemaTableRoleJoin},
+		{name: "lookup", raw: "lookup", want: spec.SchemaTableRoleLookup},
+		{name: "auth", raw: "auth", want: spec.SchemaTableRoleAuth},
+		{name: "log", raw: "log", want: spec.SchemaTableRoleLog},
+		{name: "queue", raw: "queue", want: spec.SchemaTableRoleQueue},
+		{name: "trims whitespace and normalizes case", raw: "  Lookup \t", want: spec.SchemaTableRoleLookup},
+		{name: "empty is invalid", raw: "", wantErr: true, wantHint: "domain, join, lookup, auth, log, queue"},
+		{name: "unknown role is invalid", raw: "fact", wantErr: true, wantHint: "domain, join, lookup, auth, log, queue"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := spec.ParseSchemaTableRole(tc.raw)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("ParseSchemaTableRole(%q) error = nil, want error", tc.raw)
+				}
+				if got != "" {
+					t.Errorf("ParseSchemaTableRole(%q) = %q, want empty on error", tc.raw, got)
+				}
+				if !strings.Contains(err.Error(), tc.wantHint) {
+					t.Errorf("ParseSchemaTableRole(%q) error = %q, want hint containing %q", tc.raw, err.Error(), tc.wantHint)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseSchemaTableRole(%q) unexpected error: %v", tc.raw, err)
+			}
+			if got != tc.want {
+				t.Errorf("ParseSchemaTableRole(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidationErrorString(t *testing.T) {
 	tests := []struct {
 		name string

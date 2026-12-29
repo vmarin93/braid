@@ -695,3 +695,33 @@ func TestRunCLI_FlagValidationAndCollisions(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatBlockTags_IncludesAllBlockTypes(t *testing.T) {
+	t.Parallel()
+
+	counts := BraidBlockCounts{
+		Diagrams:   1,
+		Snippets:   2,
+		Compares:   1,
+		Cards:      1,
+		Steps:      1,
+		Charts:     1,
+		Callouts:   1,
+		Accordions: 1,
+		Schemas:    2,
+	}
+	want := []string{
+		"1 d2",
+		"2 snippet",
+		"1 compare",
+		"1 cards",
+		"1 steps",
+		"1 chart",
+		"1 callout",
+		"1 accordion",
+		"2 schema",
+	}
+	if diff := cmp.Diff(want, formatBlockTags(counts)); diff != "" {
+		t.Errorf("formatBlockTags() mismatch (-want +got):\n%s", diff)
+	}
+}

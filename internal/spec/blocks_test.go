@@ -25,6 +25,7 @@ func TestNodeBlockTypes(t *testing.T) {
 		{node: &spec.SnippetBlock{BlockIndex: 4, SourceLine: 68}, want: "snippet"},
 		{node: &spec.CompareBlock{BlockIndex: 5, SourceLine: 80}, want: "compare"},
 		{node: &spec.AccordionBlock{BlockIndex: 6, SourceLine: 92}, want: "accordion"},
+		{node: &spec.SchemaBlock{BlockIndex: 7, SourceLine: 104}, want: "schema"},
 	}
 
 	for _, tc := range tests {
@@ -52,6 +53,7 @@ func TestNilReceivers(t *testing.T) {
 		{name: "SnippetBlock", validate: (*spec.SnippetBlock)(nil).Validate, blockType: "snippet"},
 		{name: "CompareBlock", validate: (*spec.CompareBlock)(nil).Validate, blockType: "compare"},
 		{name: "AccordionBlock", validate: (*spec.AccordionBlock)(nil).Validate, blockType: "accordion"},
+		{name: "SchemaBlock", validate: (*spec.SchemaBlock)(nil).Validate, blockType: "schema"},
 	}
 
 	for _, tc := range tests {
@@ -1043,5 +1045,259 @@ func TestAccordionBlockValidate(t *testing.T) {
 				t.Errorf("AccordionBlock.Validate() mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestSchemaBlockValidate(t *testing.T) {
+	tests := []struct {
+		name      string
+		block     spec.SchemaBlock
+		wantErrs  []spec.ValidationError
+		checkPost func(t *testing.T, b *spec.SchemaBlock)
+	}{
+		{
+			name: "valid schema with forward references, table and column FKs, self-FK, optional role and notes",
+			block: spec.SchemaBlock{
+				Title: "PostgreSQL Data Model",
+				Tables: []spec.SchemaTable{
+					{
+						Name: "purchases",
+						Role: "  Domain ",
+						Note: "UNIQUE(date, store_id, product_id)",
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "SERIAL", PK: true},
+							{Name: "store_id", Type: "INT", FK: "stores"},
+							{Name: "user_id", Type: "UUID", FK: "Users.id", Note: "ON DELETE CASCADE"},
+						},
+					},
+					{
+						Name: "stores",
+						Role: spec.SchemaTableRoleLookup,
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "SERIAL", PK: true},
+							{Name: "parent_id", Type: "INT", FK: "stores.id"},
+						},
+					},
+					{
+						Name: "Users",
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "UUID", PK: true},
+							{Name: "email", Type: "VARCHAR(255)", Note: "UNIQUE"},
+						},
+					},
+				},
+				Note: "All tables include `created_at` via trigger.",
+			},
+			checkPost: func(t *testing.T, b *spec.SchemaBlock) {
+				t.Helper()
+				if b.Tables[0].Role != spec.SchemaTableRoleDomain {
+					t.Errorf("Tables[0].Role = %q, want %q", b.Tables[0].Role, spec.SchemaTableRoleDomain)
+				}
+				if b.Tables[2].Role != "" {
+					t.Errorf("Tables[2].Role = %q, want empty", b.Tables[2].Role)
+				}
+				wantFKs := []spec.SchemaForeignKey{
+					{ChildTableIndex: 0, ColumnIndex: 1, ParentTableIndex: 1, TargetTable: "stores"},
+					{ChildTableIndex: 0, ColumnIndex: 2, ParentTableIndex: 2, TargetTable: "Users", TargetColumn: "id"},
+					{ChildTableIndex: 1, ColumnIndex: 1, ParentTableIndex: 1, TargetTable: "stores", TargetColumn: "id"},
+				}
+				if diff := cmp.Diff(wantFKs, b.ResolveForeignKeys()); diff != "" {
+					t.Errorf("ResolveForeignKeys() mismatch (-want +got):\n%s", diff)
+				}
+			},
+		},
+		{
+			name: "valid dotted schema-qualified table names resolve exact table and table.column FKs",
+			block: spec.SchemaBlock{
+				Tables: []spec.SchemaTable{
+					{
+						Name: "auth.users",
+						Role: spec.SchemaTableRoleAuth,
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "UUID", PK: true},
+						},
+					},
+					{
+						Name: "billing.orders",
+						Role: spec.SchemaTableRoleDomain,
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "SERIAL", PK: true},
+							{Name: "owner_id", Type: "UUID", FK: "auth.users"},
+							{Name: "created_by", Type: "UUID", FK: "AUTH.USERS.ID"},
+						},
+					},
+				},
+			},
+			checkPost: func(t *testing.T, b *spec.SchemaBlock) {
+				t.Helper()
+				wantFKs := []spec.SchemaForeignKey{
+					{ChildTableIndex: 1, ColumnIndex: 1, ParentTableIndex: 0, TargetTable: "auth.users"},
+					{ChildTableIndex: 1, ColumnIndex: 2, ParentTableIndex: 0, TargetTable: "auth.users", TargetColumn: "id"},
+				}
+				if diff := cmp.Diff(wantFKs, b.ResolveForeignKeys()); diff != "" {
+					t.Errorf("ResolveForeignKeys(dotted) mismatch (-want +got):\n%s", diff)
+				}
+			},
+		},
+		{
+			name:  "empty tables",
+			block: spec.SchemaBlock{Title: "Empty"},
+			wantErrs: []spec.ValidationError{{
+				BlockType: "schema",
+				Message:   "tables is required",
+				Hint:      "add at least one table with name and columns",
+			}},
+		},
+		{
+			name: "empty table name reported cleanly",
+			block: spec.SchemaBlock{
+				Tables: []spec.SchemaTable{
+					{
+						Name:    "   ",
+						Columns: []spec.SchemaColumn{{Name: "id", Type: "INT"}},
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{{
+				BlockType: "schema",
+				Message:   "table #1: name is required",
+				Hint:      "add a name to table #1",
+			}},
+		},
+		{
+			name: "collects duplicate tables, invalid role, empty columns, missing col name/type, dup col, bad FKs, and self-column FK in one pass",
+			block: spec.SchemaBlock{
+				Tables: []spec.SchemaTable{
+					{
+						Name: "users",
+						Role: "fact",
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "UUID", PK: true, FK: "users.id"},
+							{Name: "ID", Type: "UUID"},
+							{Name: "", Type: "TEXT"},
+							{Name: "email", Type: "  "},
+						},
+					},
+					{
+						Name: "USERS",
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "UUID"},
+						},
+					},
+					{
+						Name: "orders",
+						Role: spec.SchemaTableRoleDomain,
+						Columns: []spec.SchemaColumn{
+							{Name: "id", Type: "SERIAL", PK: true},
+							{Name: "ghost_id", Type: "INT", FK: "ghosts"},
+							{Name: "bad_col_id", Type: "INT", FK: "users.missing_col"},
+							{Name: "bad_fmt_id", Type: "INT", FK: "users."},
+							{Name: "bad_tbl_col", Type: "INT", FK: "missing.id"},
+						},
+					},
+					{
+						Name: "empty_cols",
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "schema",
+					Message:   `table #1 (users): invalid role "fact"`,
+					Hint:      "allowed: domain, join, lookup, auth, log, queue",
+				},
+				{
+					BlockType: "schema",
+					Message:   "table #1 (users): column #2 (ID): duplicate column name",
+					Hint:      "use unique column names inside table #1 (users)",
+				},
+				{
+					BlockType: "schema",
+					Message:   "table #1 (users): column #3: name is required",
+					Hint:      "add a name to column #3 in table #1 (users)",
+				},
+				{
+					BlockType: "schema",
+					Message:   "table #1 (users): column #4 (email): type is required",
+					Hint:      "add a column type (e.g. UUID, INT, TEXT) to column #4 (email) in table #1 (users)",
+				},
+				{
+					BlockType: "schema",
+					Message:   "table #2 (USERS): duplicate table name",
+					Hint:      "use unique table names within a schema block",
+				},
+				{
+					BlockType: "schema",
+					Message:   "table #4 (empty_cols): columns is required",
+					Hint:      "add at least one column with name and type to table #4 (empty_cols)",
+				},
+				{
+					BlockType: "schema",
+					Message:   "table #1 (users): column #1 (id): fk cannot reference itself",
+					Hint:      "point fk to a primary or unique key column (e.g. id)",
+				},
+				{
+					BlockType: "schema",
+					Message:   `table #3 (orders): column #2 (ghost_id): unknown fk target table "ghosts"`,
+					Hint:      "defined tables: users, orders, empty_cols",
+				},
+				{
+					BlockType: "schema",
+					Message:   `table #3 (orders): column #3 (bad_col_id): unknown fk target column "missing_col" on table "users"`,
+					Hint:      "columns on users: id, email (or use fk: users)",
+				},
+				{
+					BlockType: "schema",
+					Message:   `table #3 (orders): column #4 (bad_fmt_id): invalid fk target "users."`,
+					Hint:      "use <table> or <table.column> (defined tables: users, orders, empty_cols)",
+				},
+				{
+					BlockType: "schema",
+					Message:   `table #3 (orders): column #5 (bad_tbl_col): unknown fk target table "missing"`,
+					Hint:      "defined tables: users, orders, empty_cols",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := tc.block
+			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
+				t.Errorf("SchemaBlock.Validate() mismatch (-want +got):\n%s", diff)
+			}
+			if tc.checkPost != nil {
+				tc.checkPost(t, &b)
+			}
+		})
+	}
+}
+
+func TestSchemaBlockResolveForeignKeys_IgnoresInvalidTargets(t *testing.T) {
+	if got := (*spec.SchemaBlock)(nil).ResolveForeignKeys(); got != nil {
+		t.Fatalf("nil ResolveForeignKeys() = %v, want nil", got)
+	}
+
+	b := &spec.SchemaBlock{
+		Tables: []spec.SchemaTable{
+			{
+				Name:    "users",
+				Columns: []spec.SchemaColumn{{Name: "id", Type: "UUID", PK: true, FK: "users.id"}},
+			},
+			{
+				Name: "orders",
+				Columns: []spec.SchemaColumn{
+					{Name: "user_id", Type: "UUID", FK: "users.missing"},
+					{Name: "ok_user_id", Type: "UUID", FK: "USERS.ID"},
+				},
+			},
+		},
+	}
+
+	want := []spec.SchemaForeignKey{
+		{ChildTableIndex: 1, ColumnIndex: 1, ParentTableIndex: 0, TargetTable: "users", TargetColumn: "id"},
+	}
+	if diff := cmp.Diff(want, b.ResolveForeignKeys()); diff != "" {
+		t.Errorf("ResolveForeignKeys() mismatch (-want +got):\n%s", diff)
 	}
 }

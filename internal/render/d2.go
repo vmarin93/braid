@@ -147,7 +147,7 @@ var diagramTmpl = template.Must(template.New("diagram").Parse(
 // pass. Context cancellation and unexpected runtime failures are returned as the final error.
 func RenderDiagram(ctx context.Context, block *spec.DiagramBlock, diagramNum int) (template.HTML, []spec.ValidationError, error) {
 	localFonts := newDiagramFontRegistry()
-	return renderDiagram(ctx, block, diagramNum, localFonts, true)
+	return renderDiagram(ctx, block, diagramNum, localFonts, true, "")
 }
 
 func renderDiagram(
@@ -156,6 +156,7 @@ func renderDiagram(
 	diagramNum int,
 	fonts *diagramFontRegistry,
 	embedFontStyle bool,
+	ariaLabelOverride string,
 ) (template.HTML, []spec.ValidationError, error) {
 	if ctx == nil {
 		return "", nil, errors.New("render diagram: context is nil")
@@ -233,8 +234,13 @@ func renderDiagram(
 		fontStyle = fonts.StyleTag()
 	}
 
+	ariaLabel := strings.TrimSpace(ariaLabelOverride)
+	if ariaLabel == "" {
+		ariaLabel = diagramAriaLabel(diagram, diagramNum)
+	}
+
 	view := diagramView{
-		AriaLabel: diagramAriaLabel(diagram, diagramNum),
+		AriaLabel: ariaLabel,
 		PopoverID: fmt.Sprintf("d2-zoom-%d", diagramNum),
 		IsWide:    isWide,
 		FontStyle: fontStyle,

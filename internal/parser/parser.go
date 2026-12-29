@@ -329,6 +329,9 @@ func decodeTypedBlock(lang string, content []byte, meta spec.BlockMeta) (spec.No
 	case "accordion":
 		target = &spec.AccordionBlock{BlockMeta: meta}
 		fieldHint = "allowed accordion fields: title, items (item fields: title, body, open)"
+	case "schema":
+		target = &spec.SchemaBlock{BlockMeta: meta}
+		fieldHint = "allowed schema fields: title, tables, note (table fields: name, role, note, columns; column fields: name, type, pk, fk, note)"
 	default:
 		return nil, nil
 	}
@@ -571,7 +574,7 @@ func fencedLanguage(fcb *ast.FencedCodeBlock, src []byte) string {
 
 func isTypedBlock(lang string) bool {
 	switch lang {
-	case "d2", "chart", "cards", "steps", "callout", "snippet", "compare", "accordion":
+	case "d2", "chart", "cards", "steps", "callout", "snippet", "compare", "accordion", "schema":
 		return true
 	}
 	return false

@@ -1305,3 +1305,151 @@ func TestParseAccordionBlockErrors(t *testing.T) {
 		t.Errorf("Parse(accordion errors) mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestParseSchemaBlock(t *testing.T) {
+	src := strings.Join([]string{
+		"## Persistence",
+		"",
+		"```schema",
+		"title: PostgreSQL Data Model",
+		"tables:",
+		"  - name: purchases",
+		"    role: domain",
+		"    note: \"`UNIQUE(date, store_id)`\"",
+		"    columns:",
+		"      - name: id",
+		"        type: SERIAL",
+		"        pk: true",
+		"      - name: store_id",
+		"        type: INT",
+		"        fk: stores.id",
+		"        note: CASCADE",
+		"  - name: stores",
+		"    role: lookup",
+		"    columns:",
+		"      - name: id",
+		"        type: SERIAL",
+		"        pk: true",
+		"      - name: name",
+		"        type: VARCHAR(50)",
+		"note: Every table carries `created_at` via trigger.",
+		"```",
+	}, "\n")
+
+	got, valErrs := Parse([]byte(src))
+	if len(valErrs) > 0 {
+		t.Fatalf("Parse() unexpected errors:\n%s", valErrs.Error())
+	}
+
+	want := spec.Document{
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "persistence",
+				Title:  "Persistence",
+				Nodes: []spec.Node{
+					&spec.SchemaBlock{
+						BlockIndex: 1,
+						SourceLine: 3,
+						Title:      "PostgreSQL Data Model",
+						Tables: []spec.SchemaTable{
+							{
+								Name: "purchases",
+								Role: spec.SchemaTableRoleDomain,
+								Note: "`UNIQUE(date, store_id)`",
+								Columns: []spec.SchemaColumn{
+									{Name: "id", Type: "SERIAL", PK: true},
+									{Name: "store_id", Type: "INT", FK: "stores.id", Note: "CASCADE"},
+								},
+							},
+							{
+								Name: "stores",
+								Role: spec.SchemaTableRoleLookup,
+								Columns: []spec.SchemaColumn{
+									{Name: "id", Type: "SERIAL", PK: true},
+									{Name: "name", Type: "VARCHAR(50)"},
+								},
+							},
+						},
+						Note: "Every table carries `created_at` via trigger.",
+					},
+				},
+			},
+		},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Parse(schema) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseSchemaBlockErrors(t *testing.T) {
+	src := strings.Join([]string{
+		"## Errors",
+		"",
+		"```schema",
+		"tables:",
+		"  - name: purchases",
+		"    core: true",
+		"    columns:",
+		"      - name: id",
+		"        type: SERIAL",
+		"```",
+		"",
+		"```schema",
+		"tables:",
+		"  - name: purchases",
+		"    role: fact",
+		"    columns:",
+		"      - name: store_id",
+		"        type: INT",
+		"        fk: stores",
+		"```",
+		"",
+		"- nested list item",
+		"",
+		"  ```schema",
+		"  tables:",
+		"    - name: users",
+		"      columns:",
+		"        - name: id",
+		"          type: UUID",
+		"  ```",
+	}, "\n")
+
+	_, gotErrs := Parse([]byte(src))
+
+	wantErrs := spec.ValidationErrors{
+		{
+			BlockIndex: 1,
+			BlockType:  "schema",
+			Line:       6,
+			Message:    "field core not found in type spec.SchemaTable",
+			Hint:       "allowed schema fields: title, tables, note (table fields: name, role, note, columns; column fields: name, type, pk, fk, note)",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "schema",
+			Line:       12,
+			Message:    `table #1 (purchases): invalid role "fact"`,
+			Hint:       "allowed: domain, join, lookup, auth, log, queue",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "schema",
+			Line:       12,
+			Message:    `table #1 (purchases): column #1 (store_id): unknown fk target table "stores"`,
+			Hint:       "defined tables: purchases",
+		},
+		{
+			BlockType: "schema",
+			Line:      24,
+			Message:   "typed schema block cannot be nested inside a list",
+			Hint:      "move the schema fence to top level, unindented outside the list",
+		},
+	}
+
+	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
+		t.Errorf("Parse(schema errors) mismatch (-want +got):\n%s", diff)
+	}
+}
