@@ -109,9 +109,11 @@ func TestParseChartType(t *testing.T) {
 		{name: "bar", raw: "bar", want: spec.ChartTypeBar},
 		{name: "stacked-bar", raw: "stacked-bar", want: spec.ChartTypeStackedBar},
 		{name: "donut", raw: "donut", want: spec.ChartTypeDonut},
-		{name: "trims whitespace and normalizes case", raw: " Stacked-Bar ", want: spec.ChartTypeStackedBar},
-		{name: "empty is invalid", raw: "", wantErr: true, wantHint: "bar, stacked-bar, donut"},
-		{name: "unknown chart type is invalid", raw: "pie", wantErr: true, wantHint: "bar, stacked-bar, donut"},
+		{name: "line", raw: "line", want: spec.ChartTypeLine},
+		{name: "grouped-bar", raw: "grouped-bar", want: spec.ChartTypeGroupedBar},
+		{name: "trims whitespace and normalizes case", raw: " Grouped-Bar ", want: spec.ChartTypeGroupedBar},
+		{name: "empty is invalid", raw: "", wantErr: true, wantHint: "bar, stacked-bar, donut, line, grouped-bar"},
+		{name: "unknown chart type is invalid", raw: "pie", wantErr: true, wantHint: "bar, stacked-bar, donut, line, grouped-bar"},
 	}
 
 	for _, tc := range tests {

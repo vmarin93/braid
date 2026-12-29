@@ -334,12 +334,7 @@ func renderScenarioPanel(
 	}
 
 	if sc.Chart != nil {
-		chartHTML, err := RenderChart(&spec.ChartBlock{
-			Type:  sc.Chart.Type,
-			Title: sc.Chart.Title,
-			Unit:  sc.Chart.Unit,
-			Items: sc.Chart.Items,
-		})
+		chartHTML, err := RenderChart(sc.Chart.ToChartBlock())
 		if err != nil {
 			return scenarioPanelView{}, nil, fmt.Errorf("render scenario #%d chart: %w", slot, err)
 		}

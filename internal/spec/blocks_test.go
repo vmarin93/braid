@@ -286,7 +286,7 @@ func TestChartBlockValidate(t *testing.T) {
 				{
 					BlockType: "chart",
 					Message:   `invalid chart type ""`,
-					Hint:      "allowed: bar, stacked-bar, donut",
+					Hint:      "allowed: bar, stacked-bar, donut, line, grouped-bar",
 				},
 				{
 					BlockType: "chart",
@@ -313,7 +313,7 @@ func TestChartBlockValidate(t *testing.T) {
 				{
 					BlockType: "chart",
 					Message:   `invalid chart type "pie"`,
-					Hint:      "allowed: bar, stacked-bar, donut",
+					Hint:      "allowed: bar, stacked-bar, donut, line, grouped-bar",
 				},
 				{
 					BlockType: "chart",
@@ -392,6 +392,186 @@ func TestChartBlockValidate(t *testing.T) {
 					BlockType: "chart",
 					Message:   "item #7: label is required",
 					Hint:      "add a label to item #7",
+				},
+			},
+		},
+		{
+			name: "valid signed multi-series line chart",
+			block: spec.ChartBlock{
+				Type:   " Line ",
+				Title:  "Token Bucket Debt",
+				Unit:   "tok",
+				XLabel: "Step",
+				YLabel: "Balance",
+				X:      []string{"t0", "t1", "t2", "t3"},
+				Series: []spec.ChartSeries{
+					{Label: "Tokens", Values: []*float64{new(5.0), new(1.0), new(-2.5), new(3.0)}},
+					{Label: "Burst Cap", Values: []*float64{new(5.0), new(5.0), new(5.0), new(5.0)}},
+				},
+			},
+			wantType: spec.ChartTypeLine,
+		},
+		{
+			name: "valid grouped-bar chart",
+			block: spec.ChartBlock{
+				Type:  " Grouped-Bar ",
+				Title: "Output Tokens",
+				Unit:  "tokens",
+				X:     []string{"small", "medium", "splitpot"},
+				Series: []spec.ChartSeries{
+					{Label: "Baseline", Values: []*float64{new(4200.0), new(5100.0), new(6800.0)}},
+					{Label: "Braid", Values: []*float64{new(900.0), new(1150.0), new(1600.0)}},
+				},
+			},
+			wantType: spec.ChartTypeGroupedBar,
+		},
+		{
+			name: "1D bar rejects 2D fields alongside empty items",
+			block: spec.ChartBlock{
+				Type:   spec.ChartTypeBar,
+				XLabel: "Attempt",
+				YLabel: "Delay",
+				X:      []string{"1", "2"},
+				Series: []spec.ChartSeries{{Label: "S", Values: []*float64{new(1.0), new(2.0)}}},
+			},
+			wantType: spec.ChartTypeBar,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "chart",
+					Message:   "x is only supported for line and grouped-bar charts",
+					Hint:      "use items for bar, stacked-bar, and donut charts, or switch type to line or grouped-bar",
+				},
+				{
+					BlockType: "chart",
+					Message:   "series is only supported for line and grouped-bar charts",
+					Hint:      "use items for bar, stacked-bar, and donut charts, or switch type to line or grouped-bar",
+				},
+				{
+					BlockType: "chart",
+					Message:   "x_label is only supported for line and grouped-bar charts",
+					Hint:      "remove x_label or switch type to line or grouped-bar",
+				},
+				{
+					BlockType: "chart",
+					Message:   "y_label is only supported for line and grouped-bar charts",
+					Hint:      "remove y_label or switch type to line or grouped-bar",
+				},
+				{
+					BlockType: "chart",
+					Message:   "items is required",
+					Hint:      "add at least one item with label and value",
+				},
+			},
+		},
+		{
+			name: "line chart rejects items, single x point, null/NaN values, and length mismatch",
+			block: spec.ChartBlock{
+				Type:  spec.ChartTypeLine,
+				Items: []spec.ChartItem{{Label: "Old", Value: new(1.0)}},
+				X:     []string{"only-one"},
+				Series: []spec.ChartSeries{
+					{Label: " ", Values: []*float64{nil, new(math.NaN())}},
+				},
+			},
+			wantType: spec.ChartTypeLine,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "chart",
+					Message:   "items is not supported for line charts",
+					Hint:      "use x and series for line and grouped-bar charts",
+				},
+				{
+					BlockType: "chart",
+					Message:   "line chart requires between 2 and 12 x labels (got 1)",
+					Hint:      "provide between 2 and 12 x-axis labels",
+				},
+				{
+					BlockType: "chart",
+					Message:   "series #1: label is required",
+					Hint:      "add a label to series #1",
+				},
+				{
+					BlockType: "chart",
+					Message:   "series #1: has 2 values (expected 1 to match x)",
+					Hint:      "provide exactly 1 numeric values matching x",
+				},
+				{
+					BlockType: "chart",
+					Message:   "series #1: value #1 is required",
+					Hint:      "replace null with a finite numeric value",
+				},
+				{
+					BlockType: "chart",
+					Message:   "series #1: value #2 must be a finite number",
+					Hint:      "set a finite numeric value at series #1 point #2",
+				},
+			},
+		},
+		{
+			name: "grouped-bar rejects single series and negative values",
+			block: spec.ChartBlock{
+				Type: spec.ChartTypeGroupedBar,
+				X:    []string{"A", " "},
+				Series: []spec.ChartSeries{
+					{Label: "Only", Values: []*float64{new(10.0), new(-2.0)}},
+				},
+			},
+			wantType: spec.ChartTypeGroupedBar,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "chart",
+					Message:   "x #2: label is required",
+					Hint:      "add a non-empty label at x #2",
+				},
+				{
+					BlockType: "chart",
+					Message:   "grouped-bar chart requires at least 2 series (got 1)",
+					Hint:      "use type: bar for a single series, or add a second series to compare",
+				},
+				{
+					BlockType: "chart",
+					Message:   "series #1 (Only): value #2 must be a finite number >= 0",
+					Hint:      "set a non-negative numeric value at series #1 (Only) point #2 (or use type: line for signed data)",
+				},
+			},
+		},
+		{
+			name: "grouped-bar rejects more than 24 total bars",
+			block: spec.ChartBlock{
+				Type: spec.ChartTypeGroupedBar,
+				X:    []string{"C1", "C2", "C3", "C4", "C5"},
+				Series: []spec.ChartSeries{
+					{Label: "S1", Values: []*float64{new(1.0), new(2.0), new(3.0), new(4.0), new(5.0)}},
+					{Label: "S2", Values: []*float64{new(1.0), new(2.0), new(3.0), new(4.0), new(5.0)}},
+					{Label: "S3", Values: []*float64{new(1.0), new(2.0), new(3.0), new(4.0), new(5.0)}},
+					{Label: "S4", Values: []*float64{new(1.0), new(2.0), new(3.0), new(4.0), new(5.0)}},
+					{Label: "S5", Values: []*float64{new(1.0), new(2.0), new(3.0), new(4.0), new(5.0)}},
+				},
+			},
+			wantType: spec.ChartTypeGroupedBar,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "chart",
+					Message:   "grouped-bar chart has 25 bars (5 categories × 5 series; max 24)",
+					Hint:      "reduce categories or series so categories × series <= 24",
+				},
+			},
+		},
+		{
+			name: "line chart rejects float64 span overflow",
+			block: spec.ChartBlock{
+				Type: spec.ChartTypeLine,
+				X:    []string{"lo", "hi"},
+				Series: []spec.ChartSeries{
+					{Label: "Extreme", Values: []*float64{new(-math.MaxFloat64), new(math.MaxFloat64)}},
+				},
+			},
+			wantType: spec.ChartTypeLine,
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "chart",
+					Message:   "series values span overflows float64",
+					Hint:      "use smaller finite values whose min-to-max span fits in float64",
 				},
 			},
 		},
@@ -1838,7 +2018,7 @@ func TestScenarioBlockValidate(t *testing.T) {
 				{
 					BlockType: "scenario",
 					Message:   `scenario #1: chart: invalid chart type "pie"`,
-					Hint:      "allowed: bar, stacked-bar, donut",
+					Hint:      "allowed: bar, stacked-bar, donut, line, grouped-bar",
 				},
 				{
 					BlockType: "scenario",

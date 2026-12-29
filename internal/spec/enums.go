@@ -8,7 +8,7 @@ import (
 const (
 	allowedAccentColors        = "blue, violet, teal, green, amber, rose, orange, cyan"
 	allowedMetricTones         = "neutral, positive, warning, danger"
-	allowedChartTypes          = "bar, stacked-bar, donut"
+	allowedChartTypes          = "bar, stacked-bar, donut, line, grouped-bar"
 	allowedCalloutSeverities   = "info, tip, warning, danger"
 	allowedSchemaTableRoles    = "domain, join, lookup, auth, log, queue"
 	allowedScenarioColumnKinds = "text, mono, chip"
@@ -71,21 +71,28 @@ func ParseMetricTone(raw string) (MetricTone, error) {
 	return tone, nil
 }
 
-// ChartType selects which pure-CSS chart layout to render.
+// ChartType selects which chart layout to render.
 type ChartType string
 
 const (
 	ChartTypeBar        ChartType = "bar"
 	ChartTypeStackedBar ChartType = "stacked-bar"
 	ChartTypeDonut      ChartType = "donut"
+	ChartTypeLine       ChartType = "line"
+	ChartTypeGroupedBar ChartType = "grouped-bar"
 )
 
 func (t ChartType) IsValid() bool {
 	switch t {
-	case ChartTypeBar, ChartTypeStackedBar, ChartTypeDonut:
+	case ChartTypeBar, ChartTypeStackedBar, ChartTypeDonut, ChartTypeLine, ChartTypeGroupedBar:
 		return true
 	}
 	return false
+}
+
+// IsSeries reports whether the chart type uses x + series data rather than 1D items.
+func (t ChartType) IsSeries() bool {
+	return t == ChartTypeLine || t == ChartTypeGroupedBar
 }
 
 func ParseChartType(raw string) (ChartType, error) {

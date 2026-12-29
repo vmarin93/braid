@@ -406,6 +406,7 @@ func TestRenderChartAllZeroGraceful(t *testing.T) {
 				if !strings.Contains(out, `<span class="braid-chart-total-value">0 errors</span>`) {
 					t.Errorf("all-zero donut missing 0 total\noutput:\n%s", out)
 				}
+			case spec.ChartTypeLine, spec.ChartTypeGroupedBar:
 			}
 		})
 	}
@@ -535,6 +536,531 @@ func TestRenderChartErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
+			got, err := RenderChart(tc.block)
+			if err == nil {
+				t.Fatalf("RenderChart() succeeded with %q, want error containing %q", got, tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("error = %q, want substring %q", err.Error(), tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestRenderChartLineSingleAndMultiSeries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("single-series line renders area wash, points, tooltips, and accessible table", func(t *testing.T) {
+		t.Parallel()
+
+		block := &spec.ChartBlock{
+			Type:   spec.ChartTypeLine,
+			Title:  "Exponential Backoff",
+			Unit:   "s",
+			XLabel: "Attempt",
+			YLabel: "Delay",
+			X:      []string{"1", "2", "3", "4"},
+			Series: []spec.ChartSeries{
+				{Label: "Backoff", Values: []*float64{new(1.0), new(2.0), new(4.0), new(8.0)}},
+			},
+		}
+
+		gotHTML, err := RenderChart(block)
+		if err != nil {
+			t.Fatalf("RenderChart() unexpected error: %v", err)
+		}
+
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+
+		for _, want := range []string{
+			`<figure class="braid-chart braid-chart-line" role="group" aria-label="Exponential Backoff">`,
+			`<figcaption class="braid-chart-title">Exponential Backoff</figcaption>`,
+			`<svg class="braid-chart-svg" viewBox="0 0 680 `,
+			`aria-hidden="true"`,
+			`>Delay (s)</text>`,
+			`>Attempt</text>`,
+			`<path class="braid-chart-area" d="`,
+			`<path class="braid-chart-path" d="`,
+			`<title>Backoff · 4: 8 s</title>`,
+			`<div class="visually-hidden"><table><caption>Exponential Backoff</caption>`,
+			`<th scope="col">Attempt</th><th scope="col">Backoff</th>`,
+			`<th scope="row">4</th><td>8 s</td>`,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("line chart HTML missing %q\nfull output:\n%s", want, out)
+			}
+		}
+		if got := strings.Count(out, `<svg `); got != 1 {
+			t.Errorf("<svg count = %d, want 1", got)
+		}
+		if strings.Contains(out, "braid-chart-zero-line") {
+			t.Errorf("non-negative line chart should not emit zero-crossing emphasis line")
+		}
+	})
+
+	t.Run("multi-series signed line omits area fill, highlights zero line, and differentiates strokes", func(t *testing.T) {
+		t.Parallel()
+
+		block := &spec.ChartBlock{
+			Type:  spec.ChartTypeLine,
+			Title: "Bucket Balance",
+			Unit:  "tok",
+			X:     []string{"t0", "t1", "t2", "t3"},
+			Series: []spec.ChartSeries{
+				{Label: "Tokens", Values: []*float64{new(5.0), new(1.0), new(-2.0), new(3.0)}},
+				{Label: "Reserve", Values: []*float64{new(0.0), new(0.0), new(0.0), new(0.0)}},
+			},
+		}
+
+		gotHTML, err := RenderChart(block)
+		if err != nil {
+			t.Fatalf("RenderChart() unexpected error: %v", err)
+		}
+
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+
+		if strings.Contains(out, `class="braid-chart-area"`) {
+			t.Errorf("multi-series line chart should omit area wash")
+		}
+		for _, want := range []string{
+			`braid-chart-zero-line`,
+			`stroke-dasharray="6 3.5"`,
+			`class="braid-chart-line-swatch" data-dashed="true"`,
+			`--series-color: var(--braid-chart-1);`,
+			`--series-color: var(--braid-chart-2);`,
+			`<th scope="row">t2</th><td>-2 tok</td><td>0 tok</td>`,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("signed multi-series line HTML missing %q\nfull output:\n%s", want, out)
+			}
+		}
+	})
+}
+
+func TestRenderChartGroupedBar(t *testing.T) {
+	t.Parallel()
+
+	t.Run("compact grouped-bar shows bars, value labels, legend, and accessible table", func(t *testing.T) {
+		t.Parallel()
+
+		block := &spec.ChartBlock{
+			Type:   spec.ChartTypeGroupedBar,
+			Title:  "Output Tokens by Fixture",
+			Unit:   "tokens",
+			XLabel: "Fixture",
+			X:      []string{"ratelimit", "webhookd", "splitpot"},
+			Series: []spec.ChartSeries{
+				{Label: "Baseline", Values: []*float64{new(4200.0), new(5100.0), new(6800.0)}},
+				{Label: "Braid", Values: []*float64{new(900.0), new(1150.0), new(1.0)}},
+			},
+		}
+
+		gotHTML, err := RenderChart(block)
+		if err != nil {
+			t.Fatalf("RenderChart() unexpected error: %v", err)
+		}
+
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+
+		for _, want := range []string{
+			`<figure class="braid-chart braid-chart-grouped-bar" role="group" aria-label="Output Tokens by Fixture">`,
+			`<ul class="braid-chart-series-legend" role="list">`,
+			`<span class="braid-chart-series-name">Baseline</span>`,
+			`<span class="braid-chart-series-name">Braid</span>`,
+			`class="braid-chart-bar-rect"`,
+			`class="braid-chart-bar-val"`,
+			`<title>Baseline · splitpot: 6800 tokens</title>`,
+			`<title>Braid · splitpot: 1 tokens</title>`,
+			`height="2"`, // tiny positive bar (1 vs 6800) clamped to 2px visibility floor
+			`<th scope="col">Fixture</th><th scope="col">Baseline</th><th scope="col">Braid</th>`,
+			`<th scope="row">webhookd</th><td>5100 tokens</td><td>1150 tokens</td>`,
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("grouped-bar HTML missing %q\nfull output:\n%s", want, out)
+			}
+		}
+		if got := strings.Count(out, `class="braid-chart-bar-rect"`); got != 6 {
+			t.Errorf("bar rect count = %d, want 6", got)
+		}
+	})
+
+	t.Run("crowded grouped-bar (>12 bars) omits direct bar value labels and handles long rotated labels", func(t *testing.T) {
+		t.Parallel()
+
+		block := &spec.ChartBlock{
+			Type: spec.ChartTypeGroupedBar,
+			X:    []string{"AuthenticationSvc", "AuthorizationSvc", "RateLimiterCore", "WebhookDispatch", "SettlementBatch", "AuditLedgerSync"},
+			Series: []spec.ChartSeries{
+				{Label: "v1", Values: []*float64{new(10.0), new(20.0), new(30.0), new(40.0), new(50.0), new(60.0)}},
+				{Label: "v2", Values: []*float64{new(8.0), new(16.0), new(24.0), new(32.0), new(40.0), new(48.0)}},
+				{Label: "v3", Values: []*float64{new(5.0), new(10.0), new(15.0), new(20.0), new(25.0), new(30.0)}},
+			},
+		}
+
+		gotHTML, err := RenderChart(block)
+		if err != nil {
+			t.Fatalf("RenderChart() unexpected error: %v", err)
+		}
+
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+
+		if strings.Contains(out, `class="braid-chart-bar-val"`) {
+			t.Errorf("18-bar grouped-bar should omit cluttered bar value labels")
+		}
+		if !strings.Contains(out, `transform="rotate(-32 `) {
+			t.Errorf("dense long X labels should rotate -32 deg\noutput:\n%s", out)
+		}
+	})
+
+	t.Run("all-zero line and grouped-bar render cleanly without NaN or Inf", func(t *testing.T) {
+		t.Parallel()
+
+		for _, ct := range []spec.ChartType{spec.ChartTypeLine, spec.ChartTypeGroupedBar} {
+			gotHTML, err := RenderChart(&spec.ChartBlock{
+				Type: ct,
+				X:    []string{"A", "B"},
+				Series: []spec.ChartSeries{
+					{Label: "S1", Values: []*float64{new(0.0), new(0.0)}},
+					{Label: "S2", Values: []*float64{new(0.0), new(0.0)}},
+				},
+			})
+			if err != nil {
+				t.Fatalf("RenderChart(%q all-zero) error: %v", ct, err)
+			}
+			out := string(gotHTML)
+			assertNoScriptOrZgotmplZ(t, out)
+			for _, bad := range []string{"NaN", "Inf"} {
+				if strings.Contains(out, bad) {
+					t.Errorf("all-zero %q HTML contains %q\noutput:\n%s", ct, bad, out)
+				}
+			}
+		}
+	})
+}
+
+func TestRenderSeriesChartEscapesUntrustedText(t *testing.T) {
+	t.Parallel()
+
+	block := &spec.ChartBlock{
+		Type:   spec.ChartTypeLine,
+		Title:  `<script>alert(1)</script>`,
+		Unit:   `"><img src=x>`,
+		XLabel: `<b>X</b>`,
+		YLabel: `<i>Y</i>`,
+		X:      []string{`<svg onload=x>`, `<b>2</b>`},
+		Series: []spec.ChartSeries{
+			{Label: `<script>s()</script>`, Values: []*float64{new(1.0), new(2.0)}},
+		},
+	}
+
+	gotHTML, err := RenderChart(block)
+	if err != nil {
+		t.Fatalf("RenderChart() unexpected error: %v", err)
+	}
+
+	out := string(gotHTML)
+	if strings.Contains(out, "ZgotmplZ") {
+		t.Errorf("rendered HTML contains ZgotmplZ")
+	}
+	for _, unescaped := range []string{"<script", "<img", "<svg onload", "<b>", "<i>"} {
+		if strings.Contains(strings.ToLower(out), unescaped) {
+			t.Errorf("rendered SVG chart contains unescaped %q\noutput:\n%s", unescaped, out)
+		}
+	}
+	for _, want := range []string{
+		`&lt;script&gt;alert(1)&lt;/script&gt;`,
+		`&lt;svg onload=x&gt;`,
+		`&lt;b&gt;X&lt;/b&gt;`,
+		`&lt;i&gt;Y&lt;/i&gt;`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("escaped SVG chart missing %q\noutput:\n%s", want, out)
+		}
+	}
+}
+
+func TestComputeNiceScale(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		minVal        float64
+		maxVal        float64
+		allowNegative bool
+		wantTicks     []float64
+	}{
+		{
+			name:      "all zeros",
+			minVal:    0,
+			maxVal:    0,
+			wantTicks: []float64{0, 0.5, 1},
+		},
+		{
+			name:      "exact multiple anchored at zero",
+			minVal:    1,
+			maxVal:    16,
+			wantTicks: []float64{0, 5, 10, 15, 20},
+		},
+		{
+			name:          "signed crossing zero includes exact zero tick",
+			minVal:        -2,
+			maxVal:        5,
+			allowNegative: true,
+			wantTicks:     []float64{-2, 0, 2, 4, 6},
+		},
+		{
+			name:          "negative only anchors top at zero",
+			minVal:        -9,
+			maxVal:        -1,
+			allowNegative: true,
+			wantTicks:     []float64{-10, -7.5, -5, -2.5, 0},
+		},
+		{
+			name:      "small decimals stay free of binary float noise",
+			minVal:    0,
+			maxVal:    0.3,
+			wantTicks: []float64{0, 0.1, 0.2, 0.3},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := computeNiceScale(tc.minVal, tc.maxVal, tc.allowNegative)
+			if diff := cmp.Diff(tc.wantTicks, got.ticks); diff != "" {
+				t.Errorf("computeNiceScale(%g, %g, %v).ticks mismatch (-want +got):\n%s", tc.minVal, tc.maxVal, tc.allowNegative, diff)
+			}
+		})
+	}
+}
+
+func TestRenderSeriesChartExtremeFloatsAndLayoutEdges(t *testing.T) {
+	t.Parallel()
+
+	t.Run("extreme large and subnormal finite values never emit NaN or Inf", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name   string
+			ct     spec.ChartType
+			values []*float64
+		}{
+			{
+				name:   "high-end unsigned overflow",
+				ct:     spec.ChartTypeLine,
+				values: []*float64{new(0.0), new(1.7e308)},
+			},
+			{
+				name:   "signed span whose rounded scale exceeds MaxFloat64",
+				ct:     spec.ChartTypeLine,
+				values: []*float64{new(-8.5e307), new(8.5e307)},
+			},
+			{
+				name:   "subnormal signed underflow",
+				ct:     spec.ChartTypeLine,
+				values: []*float64{new(-2e-323), new(2e-323)},
+			},
+			{
+				name:   "smallest nonzero float64",
+				ct:     spec.ChartTypeLine,
+				values: []*float64{new(0.0), new(math.SmallestNonzeroFloat64)},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				gotHTML, err := RenderChart(&spec.ChartBlock{
+					Type: tc.ct,
+					X:    []string{"lo", "hi"},
+					Series: []spec.ChartSeries{
+						{Label: "S", Values: tc.values},
+					},
+				})
+				if err != nil {
+					t.Fatalf("RenderChart() unexpected error: %v", err)
+				}
+				out := string(gotHTML)
+				assertNoScriptOrZgotmplZ(t, out)
+				for _, bad := range []string{"NaN", "Inf", "+Inf", "-Inf"} {
+					if strings.Contains(out, bad) {
+						t.Errorf("extreme float HTML contains %q\noutput:\n%s", bad, out)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("unrotated line chart widens right margin for long final X label", func(t *testing.T) {
+		t.Parallel()
+
+		gotHTML, err := RenderChart(&spec.ChartBlock{
+			Type: spec.ChartTypeLine,
+			X:    []string{"Baseline", "After Caching Enabled"},
+			Series: []spec.ChartSeries{
+				{Label: "Latency", Values: []*float64{new(80.0), new(12.0)}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("RenderChart() error: %v", err)
+		}
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+		// Default padRight is 28 (plotRight=652); long final label must push plotRight inward.
+		if strings.Contains(out, `x2="652"`) {
+			t.Errorf("expected widened right margin for long final X label, still got x2=652\noutput:\n%s", out)
+		}
+	})
+
+	t.Run("rotated line chart widens left margin for long first X label", func(t *testing.T) {
+		t.Parallel()
+
+		gotHTML, err := RenderChart(&spec.ChartBlock{
+			Type: spec.ChartTypeLine,
+			X:    []string{"AuthenticationService", "Billing", "Orders", "Search", "Ship", "Notify", "Audit"},
+			Series: []spec.ChartSeries{
+				{Label: "P95", Values: []*float64{new(10.0), new(12.0), new(14.0), new(11.0), new(16.0), new(13.0), new(15.0)}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("RenderChart() error: %v", err)
+		}
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+		if !strings.Contains(out, `transform="rotate(-32 `) {
+			t.Errorf("expected rotated X ticks\noutput:\n%s", out)
+		}
+		// Default padLeft is 48 (x1=48); long rotated first label must widen left margin.
+		if strings.Contains(out, `x1="48"`) {
+			t.Errorf("expected widened left margin for long rotated first X label, still got x1=48\noutput:\n%s", out)
+		}
+	})
+
+	t.Run("grouped-bar hides overlapping value labels when formatted numbers exceed bar pitch", func(t *testing.T) {
+		t.Parallel()
+
+		gotHTML, err := RenderChart(&spec.ChartBlock{
+			Type: spec.ChartTypeGroupedBar,
+			X:    []string{"C1", "C2", "C3", "C4"},
+			Series: []spec.ChartSeries{
+				{Label: "S1", Values: []*float64{new(125500.0), new(225500.0), new(325500.0), new(425500.0)}},
+				{Label: "S2", Values: []*float64{new(115500.0), new(215500.0), new(315500.0), new(415500.0)}},
+				{Label: "S3", Values: []*float64{new(105500.0), new(205500.0), new(305500.0), new(405500.0)}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("RenderChart() error: %v", err)
+		}
+		out := string(gotHTML)
+		assertNoScriptOrZgotmplZ(t, out)
+		if strings.Contains(out, `class="braid-chart-bar-val"`) {
+			t.Errorf("6-char value labels on tight grouped bars should be omitted to prevent overlap\noutput:\n%s", out)
+		}
+	})
+}
+
+func TestFormatCompactNumber(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		in   float64
+		want string
+	}{
+		{in: 0, want: "0"},
+		{in: 9999, want: "9999"},
+		{in: 10000, want: "10k"},
+		{in: 999949, want: "999.9k"},
+		{in: 999950, want: "1M"},
+		{in: -999950, want: "-1M"},
+		{in: 999949999, want: "999.9M"},
+		{in: 999950000, want: "1B"},
+		{in: 999950000000, want: "999950000000"},
+	}
+
+	got := make([]string, len(tests))
+	want := make([]string, len(tests))
+	for i, tc := range tests {
+		got[i] = formatCompactNumber(tc.in)
+		want[i] = tc.want
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("formatCompactNumber() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestRenderSeriesChartErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		block   *spec.ChartBlock
+		wantErr string
+	}{
+		{
+			name: "empty x",
+			block: &spec.ChartBlock{
+				Type:   spec.ChartTypeLine,
+				Series: []spec.ChartSeries{{Label: "S", Values: []*float64{new(1.0)}}},
+			},
+			wantErr: "x is empty",
+		},
+		{
+			name: "empty series",
+			block: &spec.ChartBlock{
+				Type: spec.ChartTypeLine,
+				X:    []string{"a", "b"},
+			},
+			wantErr: "series is empty",
+		},
+		{
+			name: "length mismatch",
+			block: &spec.ChartBlock{
+				Type:   spec.ChartTypeLine,
+				X:      []string{"a", "b"},
+				Series: []spec.ChartSeries{{Label: "S", Values: []*float64{new(1.0)}}},
+			},
+			wantErr: "expected 2",
+		},
+		{
+			name: "nil value",
+			block: &spec.ChartBlock{
+				Type:   spec.ChartTypeLine,
+				X:      []string{"a", "b"},
+				Series: []spec.ChartSeries{{Label: "S", Values: []*float64{new(1.0), nil}}},
+			},
+			wantErr: "is nil",
+		},
+		{
+			name: "negative grouped-bar value",
+			block: &spec.ChartBlock{
+				Type: spec.ChartTypeGroupedBar,
+				X:    []string{"a"},
+				Series: []spec.ChartSeries{
+					{Label: "S1", Values: []*float64{new(-1.0)}},
+					{Label: "S2", Values: []*float64{new(2.0)}},
+				},
+			},
+			wantErr: "is negative",
+		},
+		{
+			name: "span overflow",
+			block: &spec.ChartBlock{
+				Type:   spec.ChartTypeLine,
+				X:      []string{"a", "b"},
+				Series: []spec.ChartSeries{{Label: "S", Values: []*float64{new(-math.MaxFloat64), new(math.MaxFloat64)}}},
+			},
+			wantErr: "overflow",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got, err := RenderChart(tc.block)
 			if err == nil {
 				t.Fatalf("RenderChart() succeeded with %q, want error containing %q", got, tc.wantErr)

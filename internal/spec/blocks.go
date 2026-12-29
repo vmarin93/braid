@@ -83,23 +83,41 @@ func (b *DiagramBlock) Validate() []ValidationError {
 	return nil
 }
 
-// MaxChartItems caps chart series to keep visual explainers scannable and map 1-to-1 to the 6-color palette.
-const MaxChartItems = 6
+const (
+	// MaxChartItems caps chart items/series to keep visual explainers scannable and map 1-to-1 to the 6-color palette.
+	MaxChartItems       = 6
+	MinLineChartPoints  = 2
+	MaxLineChartPoints  = 12
+	MinGroupedBarSeries = 2
+	MaxGroupedBarPoints = 8
+	MaxGroupedBarTotal  = 24
+)
 
-// ChartBlock renders a pure-CSS bar, stacked-bar, or donut chart.
+// ChartBlock renders a pure-CSS (bar, stacked-bar, donut) or inline-SVG
+// (line, grouped-bar) chart.
 type ChartBlock struct {
 	BlockMeta `yaml:"-"`
-	Type      ChartType   `yaml:"type"`
-	Title     string      `yaml:"title"`
-	Unit      string      `yaml:"unit"`
-	Items     []ChartItem `yaml:"items"`
+	Type      ChartType     `yaml:"type"`
+	Title     string        `yaml:"title"`
+	Unit      string        `yaml:"unit"`
+	XLabel    string        `yaml:"x_label"`
+	YLabel    string        `yaml:"y_label"`
+	Items     []ChartItem   `yaml:"items"`
+	X         []string      `yaml:"x"`
+	Series    []ChartSeries `yaml:"series"`
 }
 
-// ChartItem is a single labeled data point inside a ChartBlock.
+// ChartItem is a single labeled data point inside a 1D ChartBlock.
 type ChartItem struct {
 	Label string   `yaml:"label"`
 	Value *float64 `yaml:"value"`
 	Note  string   `yaml:"note"`
+}
+
+// ChartSeries is one named data series aligned positionally with ChartBlock.X.
+type ChartSeries struct {
+	Label  string     `yaml:"label"`
+	Values []*float64 `yaml:"values"`
 }
 
 func (*ChartBlock) node()             {}
@@ -113,22 +131,71 @@ func (b *ChartBlock) Validate() []ValidationError {
 		}}
 	}
 
-	return validateChart(b.BlockType(), "", &b.Type, b.Items)
+	return b.validate(b.BlockType(), "")
 }
 
-func validateChart(blockType, fieldPrefix string, chartType *ChartType, items []ChartItem) []ValidationError {
+func (b *ChartBlock) validate(blockType, fieldPrefix string) []ValidationError {
 	var errs []ValidationError
 
-	parsed, err := ParseChartType(string(*chartType))
+	parsed, err := ParseChartType(string(b.Type))
 	if err != nil {
 		errs = append(errs, ValidationError{
 			BlockType: blockType,
-			Message:   fmt.Sprintf("%sinvalid chart type %q", fieldPrefix, *chartType),
+			Message:   fmt.Sprintf("%sinvalid chart type %q", fieldPrefix, b.Type),
 			Hint:      "allowed: " + allowedChartTypes,
 		})
-	} else {
-		*chartType = parsed
+		if (len(b.X) > 0 || len(b.Series) > 0) && len(b.Items) == 0 {
+			return append(errs, validateSeriesChartData(blockType, fieldPrefix, "", b.X, b.Series)...)
+		}
+		return append(errs, validateItemChartData(blockType, fieldPrefix, b.Items)...)
 	}
+
+	b.Type = parsed
+	if parsed.IsSeries() {
+		if len(b.Items) > 0 {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sitems is not supported for %s charts", fieldPrefix, parsed),
+				Hint:      "use x and series for line and grouped-bar charts",
+			})
+		}
+		return append(errs, validateSeriesChartData(blockType, fieldPrefix, parsed, b.X, b.Series)...)
+	}
+
+	if len(b.X) > 0 {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sx is only supported for line and grouped-bar charts", fieldPrefix),
+			Hint:      "use items for bar, stacked-bar, and donut charts, or switch type to line or grouped-bar",
+		})
+	}
+	if len(b.Series) > 0 {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sseries is only supported for line and grouped-bar charts", fieldPrefix),
+			Hint:      "use items for bar, stacked-bar, and donut charts, or switch type to line or grouped-bar",
+		})
+	}
+	if strings.TrimSpace(b.XLabel) != "" {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sx_label is only supported for line and grouped-bar charts", fieldPrefix),
+			Hint:      "remove x_label or switch type to line or grouped-bar",
+		})
+	}
+	if strings.TrimSpace(b.YLabel) != "" {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sy_label is only supported for line and grouped-bar charts", fieldPrefix),
+			Hint:      "remove y_label or switch type to line or grouped-bar",
+		})
+	}
+
+	return append(errs, validateItemChartData(blockType, fieldPrefix, b.Items)...)
+}
+
+func validateItemChartData(blockType, fieldPrefix string, items []ChartItem) []ValidationError {
+	var errs []ValidationError
 
 	if len(items) == 0 {
 		errs = append(errs, ValidationError{
@@ -172,6 +239,170 @@ func validateChart(blockType, fieldPrefix string, chartType *ChartType, items []
 				Hint:      fmt.Sprintf("set a non-negative numeric value on item #%d", num),
 			})
 		}
+	}
+
+	return errs
+}
+
+func validateSeriesChartData(blockType, fieldPrefix string, chartType ChartType, x []string, series []ChartSeries) []ValidationError {
+	var errs []ValidationError
+
+	switch {
+	case len(x) == 0:
+		hint := fmt.Sprintf("add between %d and %d x-axis labels", MinLineChartPoints, MaxLineChartPoints)
+		if chartType == ChartTypeGroupedBar {
+			hint = fmt.Sprintf("add between 1 and %d x-axis category labels", MaxGroupedBarPoints)
+		}
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "x is required",
+			Hint:      hint,
+		})
+	case chartType == ChartTypeLine && (len(x) < MinLineChartPoints || len(x) > MaxLineChartPoints):
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sline chart requires between %d and %d x labels (got %d)", fieldPrefix, MinLineChartPoints, MaxLineChartPoints, len(x)),
+			Hint:      fmt.Sprintf("provide between %d and %d x-axis labels", MinLineChartPoints, MaxLineChartPoints),
+		})
+	case chartType == ChartTypeGroupedBar && len(x) > MaxGroupedBarPoints:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sgrouped-bar chart supports at most %d x categories (got %d)", fieldPrefix, MaxGroupedBarPoints, len(x)),
+			Hint:      fmt.Sprintf("group or trim categories so x has at most %d labels", MaxGroupedBarPoints),
+		})
+	}
+
+	for i, lbl := range x {
+		if strings.TrimSpace(lbl) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sx #%d: label is required", fieldPrefix, i+1),
+				Hint:      fmt.Sprintf("add a non-empty label at x #%d", i+1),
+			})
+		}
+	}
+
+	switch {
+	case len(series) == 0:
+		hint := fmt.Sprintf("add between 1 and %d series with label and values", MaxChartItems)
+		if chartType == ChartTypeGroupedBar {
+			hint = fmt.Sprintf("add between %d and %d series with label and values", MinGroupedBarSeries, MaxChartItems)
+		}
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "series is required",
+			Hint:      hint,
+		})
+		return errs
+	case chartType == ChartTypeGroupedBar && len(series) < MinGroupedBarSeries:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sgrouped-bar chart requires at least %d series (got %d)", fieldPrefix, MinGroupedBarSeries, len(series)),
+			Hint:      "use type: bar for a single series, or add a second series to compare",
+		})
+	case len(series) > MaxChartItems:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%schart supports at most %d series (got %d)", fieldPrefix, MaxChartItems, len(series)),
+			Hint:      fmt.Sprintf("keep at most %d series so each maps to a distinct palette hue", MaxChartItems),
+		})
+	}
+
+	if chartType == ChartTypeGroupedBar && len(x) > 0 && len(x) <= MaxGroupedBarPoints &&
+		len(series) >= MinGroupedBarSeries && len(series) <= MaxChartItems &&
+		len(x)*len(series) > MaxGroupedBarTotal {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%sgrouped-bar chart has %d bars (%d categories × %d series; max %d)", fieldPrefix, len(x)*len(series), len(x), len(series), MaxGroupedBarTotal),
+			Hint:      fmt.Sprintf("reduce categories or series so categories × series <= %d", MaxGroupedBarTotal),
+		})
+	}
+
+	allowNegative := chartType == ChartTypeLine || chartType == ""
+	var minVal, maxVal float64
+	hasFinite := false
+
+	for i, s := range series {
+		num := i + 1
+		sName := strings.TrimSpace(s.Label)
+		sLabel := indexedLabel(num, sName)
+
+		if sName == "" {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sseries #%d: label is required", fieldPrefix, num),
+				Hint:      fmt.Sprintf("add a label to series #%d", num),
+			})
+		}
+
+		if len(s.Values) == 0 {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sseries %s: values is required", fieldPrefix, sLabel),
+				Hint:      "provide numeric values matching x",
+			})
+			continue
+		}
+
+		if len(x) > 0 && len(s.Values) != len(x) {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%sseries %s: has %d values (expected %d to match x)", fieldPrefix, sLabel, len(s.Values), len(x)),
+				Hint:      fmt.Sprintf("provide exactly %d numeric values matching x", len(x)),
+			})
+		}
+
+		for j, ptr := range s.Values {
+			ptNum := j + 1
+			if ptr == nil {
+				errs = append(errs, ValidationError{
+					BlockType: blockType,
+					Message:   fmt.Sprintf("%sseries %s: value #%d is required", fieldPrefix, sLabel, ptNum),
+					Hint:      "replace null with a finite numeric value",
+				})
+				continue
+			}
+			v := *ptr
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				if allowNegative {
+					errs = append(errs, ValidationError{
+						BlockType: blockType,
+						Message:   fmt.Sprintf("%sseries %s: value #%d must be a finite number", fieldPrefix, sLabel, ptNum),
+						Hint:      fmt.Sprintf("set a finite numeric value at series %s point #%d", sLabel, ptNum),
+					})
+				} else {
+					errs = append(errs, ValidationError{
+						BlockType: blockType,
+						Message:   fmt.Sprintf("%sseries %s: value #%d must be a finite number >= 0", fieldPrefix, sLabel, ptNum),
+						Hint:      fmt.Sprintf("set a non-negative numeric value at series %s point #%d", sLabel, ptNum),
+					})
+				}
+				continue
+			}
+			if !allowNegative && (v < 0 || math.Signbit(v)) {
+				errs = append(errs, ValidationError{
+					BlockType: blockType,
+					Message:   fmt.Sprintf("%sseries %s: value #%d must be a finite number >= 0", fieldPrefix, sLabel, ptNum),
+					Hint:      fmt.Sprintf("set a non-negative numeric value at series %s point #%d (or use type: line for signed data)", sLabel, ptNum),
+				})
+				continue
+			}
+			if !hasFinite {
+				minVal, maxVal = v, v
+				hasFinite = true
+			} else {
+				minVal = min(minVal, v)
+				maxVal = max(maxVal, v)
+			}
+		}
+	}
+
+	if hasFinite && math.IsInf(maxVal-minVal, 0) {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fieldPrefix + "series values span overflows float64",
+			Hint:      "use smaller finite values whose min-to-max span fits in float64",
+		})
 	}
 
 	return errs
@@ -1279,12 +1510,34 @@ type ScenarioReadout struct {
 	Tone   MetricTone `yaml:"tone"`
 }
 
-// ScenarioChart embeds a pure-CSS chart inside a scenario panel.
+// ScenarioChart embeds a chart inside a scenario panel.
 type ScenarioChart struct {
-	Type  ChartType   `yaml:"type"`
-	Title string      `yaml:"title"`
-	Unit  string      `yaml:"unit"`
-	Items []ChartItem `yaml:"items"`
+	Type   ChartType     `yaml:"type"`
+	Title  string        `yaml:"title"`
+	Unit   string        `yaml:"unit"`
+	XLabel string        `yaml:"x_label"`
+	YLabel string        `yaml:"y_label"`
+	Items  []ChartItem   `yaml:"items"`
+	X      []string      `yaml:"x"`
+	Series []ChartSeries `yaml:"series"`
+}
+
+// ToChartBlock converts the embedded scenario chart into a standalone ChartBlock
+// so validation and rendering share a single source of truth without field drift.
+func (c *ScenarioChart) ToChartBlock() *ChartBlock {
+	if c == nil {
+		return nil
+	}
+	return &ChartBlock{
+		Type:   c.Type,
+		Title:  c.Title,
+		Unit:   c.Unit,
+		XLabel: c.XLabel,
+		YLabel: c.YLabel,
+		Items:  c.Items,
+		X:      c.X,
+		Series: c.Series,
+	}
 }
 
 // ScenarioColumn defines one column header and display kind for a ScenarioTable.
@@ -1517,7 +1770,9 @@ func (s *ScenarioItem) validate(
 	}
 
 	if s.Chart != nil {
-		errs = append(errs, validateChart(blockType, prefix+"chart: ", &s.Chart.Type, s.Chart.Items)...)
+		cb := s.Chart.ToChartBlock()
+		errs = append(errs, cb.validate(blockType, prefix+"chart: ")...)
+		s.Chart.Type = cb.Type
 	}
 
 	if s.Table != nil {

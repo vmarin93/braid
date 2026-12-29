@@ -20,21 +20,21 @@ Build scannable zero-JS walkthroughs with `d2`, `schema`, `transform`, `scenario
 ## Rules & Block Discipline
 - **Zero-echo code:** Reference repo code via `snippet`, file-backed `compare`, or `transform`/`scenario` `snippet` (`file` + `lines`, forward slashes). Normal fences: CLI/pseudocode only.
 - **Purposeful visuals:** Every block is optional — skip filler.
-  - `metrics`: Operational constraints only; no vanity KPIs (LOC/file/node counts, `"0 bytes JS"`).
-  - `chart`: Quantitative runtime/domain data only, never LOC/file counts.
-  - `cards`: Distinct conceptual contracts only, never file inventories or forced `quirk:`.
-  - `schema`: Data models — generates ERD from `fk:` + table cards (no duplicate `d2` ERD).
-  - `transform`: Worked pipelines (2–6 stages: `rows`, `code`, or `snippet`).
-  - `scenario`: Zero-JS switcher (2–6 tabs or `numbered: true` steps) syncing optional `gauge`, `readouts`, `chart`, `body`, `table` (`text|mono|chip`), `code`/`snippet`.
+  - `metrics`: Operational constraints only (no LOC/file/node counts).
+  - `chart`: Quantitative runtime/domain data (`bar|stacked-bar|donut` or SVG `line|grouped-bar`), never LOC/file counts.
+  - `cards`: Conceptual contracts only, never file inventories.
+  - `schema`: Data models — ERD from `fk:` + table cards (no duplicate `d2` ERD).
+  - `transform`: Worked pipelines (2–6 stages: `rows`, `code`, `snippet`).
+  - `scenario`: Switcher (2–6 tabs or `numbered: true`) syncing `gauge`, `readouts`, `chart`, `body`, `table` (`text|mono|chip`), `code`/`snippet`.
   - `accordion`: Deep dives, invariants, tests, trade-offs (closed unless `open: true`).
-  - `callout`: Avoid `danger`/`warning` in explainers; put trade-offs in `compare` `why:` or `accordion`.
-- **Syntax:** Top-level typed fences only (never in lists). Strict YAML rejects unknown keys, bad enums, `&`/`*` aliases; use `>` for prose with `: `. `title`/`subtitle` are plain text; Markdown works in `why`, `detail`, `summary`, `body`, `note`. Auto-numbered `##` headings (no `1.`/`Chapter 1:`). No raw HTML or `<script>`.
+  - `callout`: Avoid `danger`/`warning`; put trade-offs in `compare` `why:` or `accordion`.
+- **Syntax:** Top-level fences only (never in lists). Strict YAML rejects unknown keys, bad enums, `&`/`*` aliases; use `>` for prose with `: `. `title`/`subtitle` are plain text; Markdown works in `why`, `detail`, `summary`, `body`, `note`. Auto-numbered `##` headings (no `1.`/`Chapter 1:`). No raw HTML or `<script>`.
 
 ## Weave: Code Explainer
 1. **Intro (2-3 sentences):** Goal and scope.
 2. **Callers & Contract:** Invokers, inputs/outputs, consumers.
-3. **Triaged Concepts (1-3):** `compare` (**Naive vs. Actual** or **Anti-Pattern vs. Idiomatic**) with `why:`.
-4. **Journey (`##` Chapters):** Trace with `snippet`, `steps`, `cards`, `schema`, `transform`, `scenario`, `d2` (`<= 8-10` nodes, semantic classes, `\n`-wrapped labels; `direction: down` for 5+ steps, `right` for 3-4 columns).
+3. **Triaged Concepts (1-3):** `compare` (**Naive vs. Actual**) with `why:`.
+4. **Journey (`##` Chapters):** Trace with `snippet`, `steps`, `cards`, `schema`, `transform`, `scenario`, `chart`, `d2` (`<= 8-10` nodes, semantic classes, `\n`-wrapped labels; `direction: down` for 5+ steps, `right` for 3-4 columns).
 5. **Edge Cases & Deep Dives:** Table (`Edge Case | Where Handled | Why It Matters`) and/or `accordion`.
 
 ## Block Reference
@@ -81,11 +81,13 @@ title: Flow
 items: [{title: Parse, file: path/to/file.go:10-15, detail: Validates strictly.}]
 ```
 
+`chart` (`bar|stacked-bar|donut`: `items:[{label,value}]`; `line|grouped-bar`: `x`+`series`, optional `x_label`/`y_label`):
 ```chart
-type: stacked-bar
-title: Latency
-unit: ms
-items: [{label: Parse, value: 12}, {label: Render, value: 28}]
+type: line
+title: Backoff
+unit: s
+x: ["1", "2", "3", "4"]
+series: [{label: Base, values: [1, 2, 4, 8]}, {label: Jitter, values: [1.3, 2.6, 5.1, 10.4]}]
 ```
 
 ```callout

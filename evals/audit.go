@@ -261,11 +261,12 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 		return res
 	}
 
-	var walk func(n *html.Node, inPopover, inSchema, inScenario bool, svgDepth, preDepth int)
-	walk = func(n *html.Node, inPopover, inSchema, inScenario bool, svgDepth, preDepth int) {
+	var walk func(n *html.Node, inPopover, inVisuallyHidden, inSchema, inScenario bool, svgDepth, preDepth int)
+	walk = func(n *html.Node, inPopover, inVisuallyHidden, inSchema, inScenario bool, svgDepth, preDepth int) {
 		if n.Type == html.ElementNode {
 			tag := strings.ToLower(n.Data)
 			nextInPopover := inPopover || hasClass(n, "braid-diagram-popover")
+			nextInVisuallyHidden := inVisuallyHidden || hasClass(n, "visually-hidden")
 			nextInSchema := inSchema || hasClass(n, "braid-schema")
 			nextInScenario := inScenario || hasClass(n, "braid-scenario")
 
@@ -302,7 +303,9 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 					res.DetailsCount++
 				}
 			case "table":
-				if !nextInPopover {
+				// Exclude screen-reader fallback tables (e.g. inside SVG charts) so
+				// TableCount tracks visible rendered tables only.
+				if !nextInPopover && !nextInVisuallyHidden {
 					res.TableCount++
 				}
 			}
@@ -310,16 +313,16 @@ func AuditHTML(htmlBytes []byte) AuditResult {
 			countBraidBlocks(n, inSchema, inScenario, &res.BraidBlocks)
 
 			for c := n.FirstChild; c != nil; c = c.NextSibling {
-				walk(c, nextInPopover, nextInSchema, nextInScenario, nextSVGDepth, nextPreDepth)
+				walk(c, nextInPopover, nextInVisuallyHidden, nextInSchema, nextInScenario, nextSVGDepth, nextPreDepth)
 			}
 			return
 		}
 
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c, inPopover, inSchema, inScenario, svgDepth, preDepth)
+			walk(c, inPopover, inVisuallyHidden, inSchema, inScenario, svgDepth, preDepth)
 		}
 	}
-	walk(root, false, false, false, 0, 0)
+	walk(root, false, false, false, false, 0, 0)
 
 	res.ZeroJS = len(res.JSViolations) == 0
 	res.SelfContained = len(res.ExternalRefs) == 0

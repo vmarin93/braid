@@ -310,7 +310,7 @@ func decodeTypedBlock(lang string, content []byte, meta spec.BlockMeta) (spec.No
 	switch lang {
 	case "chart":
 		target = &spec.ChartBlock{BlockMeta: meta}
-		fieldHint = "allowed chart fields: type, title, unit, items (item fields: label, value, note)"
+		fieldHint = "allowed chart fields: type, title, unit, items (for bar/stacked-bar/donut) or x, series, x_label, y_label (for line/grouped-bar)"
 	case "cards":
 		target = &spec.CardsBlock{BlockMeta: meta}
 		fieldHint = "allowed cards fields: title, items (item fields: title, file, summary, tags, quirk)"

@@ -345,6 +345,38 @@ func TestAuditHTML_CSSScannerAndSrcsetEdgeCases(t *testing.T) {
 			t.Errorf("ExternalRefs mismatch (-want +got):\n%s", diff)
 		}
 	})
+
+	t.Run("visually-hidden chart fallback table does not inflate TableCount but still checks ZeroJS", func(t *testing.T) {
+		t.Parallel()
+
+		doc := []byte(`<!DOCTYPE html><html><body>
+  <figure class="braid-chart braid-chart-line">
+    <svg viewBox="0 0 100 50"></svg>
+    <div class="visually-hidden"><table><caption>Hidden data</caption><tr><td>1</td></tr></table></div>
+  </figure>
+  <table><tr><td>Visible</td></tr></table>
+</body></html>`)
+
+		got := AuditHTML(doc)
+		if !got.ZeroJS || !got.SelfContained {
+			t.Errorf("ZeroJS=%v SelfContained=%v, want true/true", got.ZeroJS, got.SelfContained)
+		}
+		if got.TableCount != 1 {
+			t.Errorf("TableCount = %d, want 1 (visually-hidden fallback table excluded)", got.TableCount)
+		}
+		if got.SVGCount != 1 || got.BraidBlocks.Charts != 1 {
+			t.Errorf("SVGCount=%d Charts=%d, want 1/1", got.SVGCount, got.BraidBlocks.Charts)
+		}
+
+		// Security checks must still run inside .visually-hidden subtrees.
+		badDoc := []byte(`<!DOCTYPE html><html><body>
+  <div class="visually-hidden"><table><tr><td onclick="evil()">x</td></tr></table></div>
+</body></html>`)
+		badGot := AuditHTML(badDoc)
+		if badGot.ZeroJS {
+			t.Errorf("ZeroJS = true for inline handler inside .visually-hidden, want false")
+		}
+	})
 }
 
 func TestTruncateRef_UTF8Safe(t *testing.T) {

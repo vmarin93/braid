@@ -402,4 +402,52 @@ func TestRenderScenario_GaugeAndTableBoundaryEdgeCases(t *testing.T) {
 			t.Fatal("RenderScenario(NaN gauge) error = nil, want error")
 		}
 	})
+
+	t.Run("scenario panel renders embedded line chart", func(t *testing.T) {
+		t.Parallel()
+
+		block := &spec.ScenarioBlock{
+			Scenarios: []spec.ScenarioItem{
+				{
+					Label: "Linear",
+					Chart: &spec.ScenarioChart{
+						Type:   spec.ChartTypeLine,
+						Title:  "Retry Curve",
+						Unit:   "s",
+						XLabel: "Attempt",
+						X:      []string{"1", "2", "3"},
+						Series: []spec.ChartSeries{
+							{Label: "Delay", Values: []*float64{new(1.0), new(2.0), new(3.0)}},
+						},
+					},
+				},
+				{
+					Label: "Exponential",
+					Chart: &spec.ScenarioChart{
+						Type: spec.ChartTypeLine,
+						Unit: "s",
+						X:    []string{"1", "2", "3"},
+						Series: []spec.ChartSeries{
+							{Label: "Delay", Values: []*float64{new(1.0), new(2.0), new(4.0)}},
+						},
+					},
+				},
+			},
+		}
+
+		gotHTML, valErrs, err := RenderScenario(block, 1, nil)
+		if err != nil || len(valErrs) > 0 {
+			t.Fatalf("RenderScenario() err=%v valErrs=%v", err, valErrs)
+		}
+		got := string(gotHTML)
+		for _, want := range []string{
+			`class="braid-chart braid-chart-line"`,
+			`class="braid-chart-svg"`,
+			`<th scope="row">3</th><td>4 s</td>`,
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("scenario embedded line chart missing %q\nHTML:\n%s", want, got)
+			}
+		}
+	})
 }

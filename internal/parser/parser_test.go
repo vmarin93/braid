@@ -575,7 +575,7 @@ func TestParseMultiErrorCollection(t *testing.T) {
 			BlockType:  "chart",
 			Line:       16,
 			Message:    "field titel not found in type spec.ChartBlock",
-			Hint:       "allowed chart fields: type, title, unit, items (item fields: label, value, note)",
+			Hint:       "allowed chart fields: type, title, unit, items (for bar/stacked-bar/donut) or x, series, x_label, y_label (for line/grouped-bar)",
 		},
 		{
 			BlockIndex: 3,
@@ -899,7 +899,7 @@ func TestParseBlockErrors(t *testing.T) {
 				BlockType:  "chart",
 				Line:       9,
 				Message:    "field titel not found in type spec.ChartBlock",
-				Hint:       "allowed chart fields: type, title, unit, items (item fields: label, value, note)",
+				Hint:       "allowed chart fields: type, title, unit, items (for bar/stacked-bar/donut) or x, series, x_label, y_label (for line/grouped-bar)",
 			}},
 		},
 		{
@@ -998,7 +998,7 @@ func TestParsePreservesValidBlocksAlongsideErrors(t *testing.T) {
 			BlockType:  "chart",
 			Line:       13,
 			Message:    "field titel not found in type spec.ChartBlock",
-			Hint:       "allowed chart fields: type, title, unit, items (item fields: label, value, note)",
+			Hint:       "allowed chart fields: type, title, unit, items (for bar/stacked-bar/donut) or x, series, x_label, y_label (for line/grouped-bar)",
 		},
 	}
 	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
@@ -1827,5 +1827,89 @@ func TestParseScenarioBlockErrors(t *testing.T) {
 
 	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
 		t.Errorf("Parse(scenario errors) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseSeriesChartBlocks(t *testing.T) {
+	src := strings.Join([]string{
+		"## Charts",
+		"",
+		"```chart",
+		"type: line",
+		"title: Backoff",
+		"unit: s",
+		"x_label: Attempt",
+		"y_label: Delay",
+		"x: [\"1\", \"2\", \"3\"]",
+		"series:",
+		"  - {label: Base, values: [1, 2, 4]}",
+		"  - {label: Jitter, values: [1.2, 2.5, 5.0]}",
+		"```",
+		"",
+		"```chart",
+		"type: grouped-bar",
+		"title: Tokens",
+		"x: [small, med]",
+		"series:",
+		"  - {label: Baseline, values: [4000, 5000]}",
+		"  - {label: Braid, values: [900, 1200]}",
+		"```",
+		"",
+		"```chart",
+		"type: line",
+		"x: [\"a\", \"b\"]",
+		"series:",
+		"  - {label: NullPoint, values: [1, null]}",
+		"```",
+	}, "\n")
+
+	gotDoc, gotErrs := Parse([]byte(src))
+
+	wantErrs := spec.ValidationErrors{{
+		BlockIndex: 3,
+		BlockType:  "chart",
+		Line:       28,
+		Message:    "null list item is not allowed",
+		Hint:       "remove empty list entries (such as a bare '-' or 'null')",
+	}}
+	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
+		t.Errorf("Parse(series chart) errors mismatch (-want +got):\n%s", diff)
+	}
+
+	if len(gotDoc.Chapters) != 1 || len(gotDoc.Chapters[0].Nodes) != 2 {
+		t.Fatalf("got %d chapters / %d valid nodes, want 1 / 2", len(gotDoc.Chapters), len(gotDoc.Chapters[0].Nodes))
+	}
+
+	wantLine := &spec.ChartBlock{
+		BlockIndex: 1,
+		SourceLine: 3,
+		Type:       spec.ChartTypeLine,
+		Title:      "Backoff",
+		Unit:       "s",
+		XLabel:     "Attempt",
+		YLabel:     "Delay",
+		X:          []string{"1", "2", "3"},
+		Series: []spec.ChartSeries{
+			{Label: "Base", Values: []*float64{new(1.0), new(2.0), new(4.0)}},
+			{Label: "Jitter", Values: []*float64{new(1.2), new(2.5), new(5.0)}},
+		},
+	}
+	if diff := cmp.Diff(wantLine, gotDoc.Chapters[0].Nodes[0]); diff != "" {
+		t.Errorf("parsed line chart mismatch (-want +got):\n%s", diff)
+	}
+
+	wantGrouped := &spec.ChartBlock{
+		BlockIndex: 2,
+		SourceLine: 15,
+		Type:       spec.ChartTypeGroupedBar,
+		Title:      "Tokens",
+		X:          []string{"small", "med"},
+		Series: []spec.ChartSeries{
+			{Label: "Baseline", Values: []*float64{new(4000.0), new(5000.0)}},
+			{Label: "Braid", Values: []*float64{new(900.0), new(1200.0)}},
+		},
+	}
+	if diff := cmp.Diff(wantGrouped, gotDoc.Chapters[0].Nodes[1]); diff != "" {
+		t.Errorf("parsed grouped-bar chart mismatch (-want +got):\n%s", diff)
 	}
 }
