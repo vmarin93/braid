@@ -26,6 +26,7 @@ func TestNodeBlockTypes(t *testing.T) {
 		{node: &spec.CompareBlock{BlockIndex: 5, SourceLine: 80}, want: "compare"},
 		{node: &spec.AccordionBlock{BlockIndex: 6, SourceLine: 92}, want: "accordion"},
 		{node: &spec.SchemaBlock{BlockIndex: 7, SourceLine: 104}, want: "schema"},
+		{node: &spec.TransformBlock{BlockIndex: 8, SourceLine: 116}, want: "transform"},
 	}
 
 	for _, tc := range tests {
@@ -54,6 +55,7 @@ func TestNilReceivers(t *testing.T) {
 		{name: "CompareBlock", validate: (*spec.CompareBlock)(nil).Validate, blockType: "compare"},
 		{name: "AccordionBlock", validate: (*spec.AccordionBlock)(nil).Validate, blockType: "accordion"},
 		{name: "SchemaBlock", validate: (*spec.SchemaBlock)(nil).Validate, blockType: "schema"},
+		{name: "TransformBlock", validate: (*spec.TransformBlock)(nil).Validate, blockType: "transform"},
 	}
 
 	for _, tc := range tests {
@@ -1299,5 +1301,306 @@ func TestSchemaBlockResolveForeignKeys_IgnoresInvalidTargets(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, b.ResolveForeignKeys()); diff != "" {
 		t.Errorf("ResolveForeignKeys() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestTransformBlockValidate(t *testing.T) {
+	t.Run("nil receiver", func(t *testing.T) {
+		var b *spec.TransformBlock
+		want := []spec.ValidationError{{BlockType: "transform", Message: "block is nil"}}
+		if diff := cmp.Diff(want, b.Validate()); diff != "" {
+			t.Errorf("(*TransformBlock)(nil).Validate() mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	tests := []struct {
+		name      string
+		block     spec.TransformBlock
+		wantErrs  []spec.ValidationError
+		checkPost func(t *testing.T, b *spec.TransformBlock)
+	}{
+		{
+			name: "valid 3-stage pipeline exercising rows, inline code, and nested snippet",
+			block: spec.TransformBlock{
+				Title: "Receipt Transformation",
+				Stages: []spec.TransformStage{
+					{
+						Title: "Inbound Email",
+						Badge: ".eml",
+						Rows: []spec.TransformRow{
+							{Label: "Tofu", Value: "£5.00", Note: "Clubcard Save £0.80"},
+							{Label: "Oat Milk", Value: "Unavailable", Pruned: true},
+						},
+					},
+					{
+						Title: "Validated JSON",
+						Badge: "Decimal",
+						Lang:  " json ",
+						Code:  `{"unit_price": "2.90"}`,
+					},
+					{
+						Title: "Normalized Handler",
+						Badge: "Go",
+						Snippet: &spec.SnippetRef{
+							File:      " internal/invoice.go ",
+							Lines:     "10-20",
+							Highlight: []int{12, 18},
+						},
+						Note: "Inserts into `ownership`.",
+					},
+				},
+				Note: "Based on `tests/unit/test_receipt_data.py`.",
+			},
+			checkPost: func(t *testing.T, b *spec.TransformBlock) {
+				t.Helper()
+				if !b.Stages[0].Rows[1].Pruned {
+					t.Errorf("row pruned = false, want true")
+				}
+				if b.Stages[1].Lang != "json" {
+					t.Errorf("stage 2 lang = %q, want %q", b.Stages[1].Lang, "json")
+				}
+				snip := b.Stages[2].Snippet
+				if snip.File != "internal/invoice.go" || snip.StartLine != 10 || snip.EndLine != 20 {
+					t.Errorf("snippet = %+v, want file internal/invoice.go lines 10-20", snip)
+				}
+			},
+		},
+		{
+			name: "valid 6 stages at maximum cap",
+			block: spec.TransformBlock{
+				Stages: []spec.TransformStage{
+					{Title: "S1", Rows: []spec.TransformRow{{Label: "a"}}},
+					{Title: "S2", Rows: []spec.TransformRow{{Label: "b", Pruned: true}}},
+					{Title: "S3", Rows: []spec.TransformRow{{Label: "c"}}},
+					{Title: "S4", Code: "x := 1"},
+					{Title: "S5", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1"}},
+					{Title: "S6", Rows: []spec.TransformRow{{Label: "d"}}},
+				},
+			},
+		},
+		{
+			name:  "empty stages",
+			block: spec.TransformBlock{},
+			wantErrs: []spec.ValidationError{{
+				BlockType: "transform",
+				Message:   "stages is required",
+				Hint:      "add between 2 and 6 stages showing how data mutates across the pipeline",
+			}},
+		},
+		{
+			name: "too few stages still validates present stage",
+			block: spec.TransformBlock{
+				Stages: []spec.TransformStage{
+					{Title: "Only One"},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "transform",
+					Message:   "transform requires between 2 and 6 stages (got 1)",
+					Hint:      "provide between 2 and 6 stages",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #1 (Only One): body is required",
+					Hint:      "set exactly one of rows, code (+ optional lang), or snippet (file + lines)",
+				},
+			},
+		},
+		{
+			name: "too many stages rejected",
+			block: spec.TransformBlock{
+				Stages: []spec.TransformStage{
+					{Title: "S1", Rows: []spec.TransformRow{{Label: "a"}}},
+					{Title: "S2", Rows: []spec.TransformRow{{Label: "b"}}},
+					{Title: "S3", Rows: []spec.TransformRow{{Label: "c"}}},
+					{Title: "S4", Rows: []spec.TransformRow{{Label: "d"}}},
+					{Title: "S5", Rows: []spec.TransformRow{{Label: "e"}}},
+					{Title: "S6", Rows: []spec.TransformRow{{Label: "f"}}},
+					{Title: "S7", Rows: []spec.TransformRow{{Label: "g"}}},
+				},
+			},
+			wantErrs: []spec.ValidationError{{
+				BlockType: "transform",
+				Message:   "transform requires between 2 and 6 stages (got 7)",
+				Hint:      "provide between 2 and 6 stages",
+			}},
+		},
+		{
+			name: "multi-error collection across mixed invalid stages",
+			block: spec.TransformBlock{
+				Stages: []spec.TransformStage{
+					{
+						Title: "",
+						Lang:  "go",
+						Rows:  []spec.TransformRow{},
+					},
+					{
+						Title: "Both",
+						Rows:  []spec.TransformRow{{Label: "x"}},
+						Code:  "x = 1",
+						Snippet: &spec.SnippetRef{
+							File:      "a.go",
+							Lines:     "1-2",
+							StartLine: 1,
+							EndLine:   2,
+						},
+					},
+					{
+						Title: "Bad Rows",
+						Rows: []spec.TransformRow{
+							{Label: "  ", Value: "1"},
+							{Label: "ok", Pruned: true},
+						},
+					},
+					{
+						Title: "Bad Snippet",
+						Lang:  "go",
+						Snippet: &spec.SnippetRef{
+							File:      `dir\file.go`,
+							Lines:     "10-5",
+							Highlight: []int{0},
+							StartLine: 99,
+							EndLine:   100,
+						},
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "transform",
+					Message:   "stage #1: title is required",
+					Hint:      "add a concise title to stage #1",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #1: lang is only supported with inline code",
+					Hint:      "remove lang or set inline code on this stage",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #1: rows must contain at least one item",
+					Hint:      "add at least one row with a label (and optional value, note, pruned)",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #2 (Both): cannot combine rows and code and snippet in one stage",
+					Hint:      "use exactly one body kind per stage: rows, code, or snippet",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #3 (Bad Rows): row #1: label is required",
+					Hint:      "add a label to row #1",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #4 (Bad Snippet): lang is only supported with inline code",
+					Hint:      "remove lang or set inline code on this stage",
+				},
+				{
+					BlockType: "transform",
+					Message:   `stage #4 (Bad Snippet): snippet: file "dir\\file.go" contains backslash path separator`,
+					Hint:      `use forward slashes "/" in repository-relative paths`,
+				},
+				{
+					BlockType: "transform",
+					Message:   `stage #4 (Bad Snippet): snippet: invalid line range "10-5": end line 5 is before start line 10`,
+					Hint:      `use a 1-based line or ascending range like "42" or "42-78"`,
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #4 (Bad Snippet): snippet: highlight line 0 must be >= 1",
+					Hint:      "use 1-based line numbers inside the snippet range",
+				},
+			},
+			checkPost: func(t *testing.T, b *spec.TransformBlock) {
+				t.Helper()
+				if b.Stages[1].Snippet.StartLine != 0 || b.Stages[1].Snippet.EndLine != 0 {
+					t.Errorf("stage 2 stale snippet bounds not cleared: %+v", b.Stages[1].Snippet)
+				}
+				if b.Stages[3].Snippet.StartLine != 0 || b.Stages[3].Snippet.EndLine != 0 {
+					t.Errorf("stage 4 stale snippet bounds not cleared: %+v", b.Stages[3].Snippet)
+				}
+			},
+		},
+		{
+			name: "valid snippet clears derived bounds when title, lang, or block stage count fails",
+			block: spec.TransformBlock{
+				Stages: []spec.TransformStage{
+					{
+						Title: "",
+						Lang:  "go",
+						Snippet: &spec.SnippetRef{
+							File:  "internal/invoice.go",
+							Lines: "10-20",
+						},
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "transform",
+					Message:   "transform requires between 2 and 6 stages (got 1)",
+					Hint:      "provide between 2 and 6 stages",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #1: title is required",
+					Hint:      "add a concise title to stage #1",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #1: lang is only supported with inline code",
+					Hint:      "remove lang or set inline code on this stage",
+				},
+			},
+			checkPost: func(t *testing.T, b *spec.TransformBlock) {
+				t.Helper()
+				if b.Stages[0].Snippet.StartLine != 0 || b.Stages[0].Snippet.EndLine != 0 {
+					t.Errorf("snippet bounds populated despite stage/block error: %+v", b.Stages[0].Snippet)
+				}
+			},
+		},
+		{
+			name: "whitespace-only code rejected alone and as body conflict with rows",
+			block: spec.TransformBlock{
+				Stages: []spec.TransformStage{
+					{
+						Title: "Blank Code",
+						Lang:  "json",
+						Code:  "   \n\t",
+					},
+					{
+						Title: "Conflict",
+						Rows:  []spec.TransformRow{{Label: "a"}},
+						Code:  "   ",
+					},
+				},
+			},
+			wantErrs: []spec.ValidationError{
+				{
+					BlockType: "transform",
+					Message:   "stage #1 (Blank Code): code must not be empty",
+					Hint:      "provide non-empty inline code or switch to rows / snippet",
+				},
+				{
+					BlockType: "transform",
+					Message:   "stage #2 (Conflict): cannot combine rows and code in one stage",
+					Hint:      "use exactly one body kind per stage: rows, code, or snippet",
+				},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := tc.block
+			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
+				t.Errorf("TransformBlock.Validate() mismatch (-want +got):\n%s", diff)
+			}
+			if tc.checkPost != nil {
+				tc.checkPost(t, &b)
+			}
+		})
 	}
 }

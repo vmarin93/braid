@@ -24,10 +24,11 @@ type BraidBlockCounts struct {
 	Compares   int `json:"compares"`
 	Accordions int `json:"accordions"`
 	Schemas    int `json:"schemas"`
+	Transforms int `json:"transforms"`
 }
 
 func (c BraidBlockCounts) Total() int {
-	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares + c.Accordions + c.Schemas
+	return c.Diagrams + c.Charts + c.Cards + c.Steps + c.Callouts + c.Snippets + c.Compares + c.Accordions + c.Schemas + c.Transforms
 }
 
 // AuditResult summarizes deterministic checks on a generated HTML explainer (and
@@ -631,6 +632,8 @@ func countBraidBlocks(n *html.Node, inSchema bool, counts *BraidBlockCounts) {
 				counts.Accordions++
 			case "braid-schema":
 				counts.Schemas++
+			case "braid-transform":
+				counts.Transforms++
 			}
 		}
 	}

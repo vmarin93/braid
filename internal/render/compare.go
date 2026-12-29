@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
-	"path/filepath"
 	"strings"
 
 	"github.com/alecthomas/chroma/v2"
@@ -163,46 +162,37 @@ func renderCompareSide(
 	subtitle := strings.TrimSpace(side.Subtitle)
 
 	if side.IsFileBacked() {
-		slice, err := reader.ReadSlice(side.File, side.StartLine, side.EndLine)
+		ref := spec.SnippetRef{
+			File:      side.File,
+			Lines:     side.Lines,
+			Highlight: side.Highlight,
+			StartLine: side.StartLine,
+			EndLine:   side.EndLine,
+		}
+		resolved, valErr, err := resolveAndHighlightSnippet(
+			meta,
+			blockType,
+			variant+": ",
+			"compare "+variant+" snippet",
+			title,
+			ref,
+			reader,
+		)
 		if err != nil {
-			if valErr, ok := mapSliceReadError(meta, blockType, side.File, variant+": ", err); ok {
-				return compareSideView{}, []spec.ValidationError{valErr}, nil
-			}
-			return compareSideView{}, nil, fmt.Errorf("read compare %s snippet %q: %w", variant, side.File, err)
+			return compareSideView{}, nil, err
 		}
-
-		displayPath := slice.Path
-		if displayPath == "" {
-			displayPath = side.File
-		}
-		startLine := slice.StartLine
-		if startLine == 0 {
-			startLine = side.StartLine
-		}
-		endLine := slice.EndLine
-		if endLine == 0 {
-			endLine = side.EndLine
-		}
-		filename := slice.Filename
-		if filename == "" {
-			filename = filepath.Base(displayPath)
-		}
-
-		ariaLabel := snippetAriaLabel(title, displayPath, startLine, endLine)
-		highlighted, err := highlightCode(slice.Content, filename, startLine, side.Highlight, ariaLabel)
-		if err != nil {
-			return compareSideView{}, nil, fmt.Errorf("highlight compare %s snippet %q: %w", variant, displayPath, err)
+		if valErr != nil {
+			return compareSideView{}, []spec.ValidationError{*valErr}, nil
 		}
 
 		return compareSideView{
 			Variant:   variant,
 			Title:     title,
 			Subtitle:  subtitle,
-			Path:      displayPath,
-			LineBadge: formatLineBadge(startLine, endLine),
+			Path:      resolved.Path,
+			LineBadge: resolved.LineBadge,
 			Numbered:  true,
-			//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
-			Code: template.HTML(highlighted),
+			Code:      resolved.Code,
 		}, nil, nil
 	}
 

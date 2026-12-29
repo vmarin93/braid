@@ -1453,3 +1453,179 @@ func TestParseSchemaBlockErrors(t *testing.T) {
 		t.Errorf("Parse(schema errors) mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestParseTransformBlock(t *testing.T) {
+	src := strings.Join([]string{
+		"## Receipt Pipeline",
+		"",
+		"```transform",
+		"title: Receipt Transformation",
+		"stages:",
+		"  - title: Inbound Email",
+		"    badge: .eml",
+		"    rows:",
+		"      - label: \"2 × Tofu\"",
+		"        value: \"£5.00\"",
+		"        note: \"Clubcard Save `£0.80`\"",
+		"      - label: \"1 × Oat Milk\"",
+		"        value: Unavailable",
+		"        pruned: true",
+		"  - title: Validated Payload",
+		"    badge: JSON",
+		"    lang: json",
+		"    code: |",
+		"      {\"unit_price\": \"2.90\"}",
+		"  - title: Persistence",
+		"    badge: Go",
+		"    snippet:",
+		"      file: internal/invoice.go",
+		"      lines: 10-20",
+		"      highlight: [14]",
+		"    note: Inserts into `ownership`.",
+		"note: Based on `tests/unit/test_receipt_data.py`.",
+		"```",
+	}, "\n")
+
+	got, valErrs := Parse([]byte(src))
+	if len(valErrs) > 0 {
+		t.Fatalf("Parse() unexpected validation errors: %v", valErrs)
+	}
+
+	want := spec.Document{
+		Chapters: []spec.Chapter{
+			{
+				Number: 1,
+				ID:     "receipt-pipeline",
+				Title:  "Receipt Pipeline",
+				Nodes: []spec.Node{
+					&spec.TransformBlock{
+						BlockIndex: 1,
+						SourceLine: 3,
+						Title:      "Receipt Transformation",
+						Stages: []spec.TransformStage{
+							{
+								Title: "Inbound Email",
+								Badge: ".eml",
+								Rows: []spec.TransformRow{
+									{Label: "2 × Tofu", Value: "£5.00", Note: "Clubcard Save `£0.80`"},
+									{Label: "1 × Oat Milk", Value: "Unavailable", Pruned: true},
+								},
+							},
+							{
+								Title: "Validated Payload",
+								Badge: "JSON",
+								Lang:  "json",
+								Code:  "{\"unit_price\": \"2.90\"}\n",
+							},
+							{
+								Title: "Persistence",
+								Badge: "Go",
+								Snippet: &spec.SnippetRef{
+									File:      "internal/invoice.go",
+									Lines:     "10-20",
+									Highlight: []int{14},
+									StartLine: 10,
+									EndLine:   20,
+								},
+								Note: "Inserts into `ownership`.",
+							},
+						},
+						Note: "Based on `tests/unit/test_receipt_data.py`.",
+					},
+				},
+			},
+		},
+	}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Parse(transform) mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestParseTransformBlockErrors(t *testing.T) {
+	src := strings.Join([]string{
+		"## Errors",
+		"",
+		"```transform",
+		"caption: old field name",
+		"stages:",
+		"  - title: A",
+		"    rows:",
+		"      - label: x",
+		"  - title: B",
+		"    code: y",
+		"```",
+		"",
+		"```transform",
+		"stages:",
+		"  - title: Stage One",
+		"    snippet:",
+		"      file: a.go",
+		"      lines: 1-3",
+		"      startline: 1",
+		"  - title: Stage Two",
+		"    rows:",
+		"      - label: ok",
+		"```",
+		"",
+		"```transform",
+		"stages:",
+		"  - title: Only One",
+		"    rows:",
+		"      - label: \"\"",
+		"```",
+		"",
+		"- nested list item",
+		"",
+		"  ```transform",
+		"  stages:",
+		"    - title: A",
+		"      code: x",
+		"    - title: B",
+		"      code: y",
+		"  ```",
+	}, "\n")
+
+	_, gotErrs := Parse([]byte(src))
+
+	wantErrs := spec.ValidationErrors{
+		{
+			BlockIndex: 1,
+			BlockType:  "transform",
+			Line:       4,
+			Message:    "field caption not found in type spec.TransformBlock",
+			Hint:       "allowed transform fields: title, stages, note (stage fields: title, badge, rows, code, lang, snippet, note; row fields: label, value, note, pruned; snippet fields: file, lines, highlight)",
+		},
+		{
+			BlockIndex: 2,
+			BlockType:  "transform",
+			Line:       19,
+			Message:    "field startline not found in type spec.SnippetRef",
+			Hint:       "allowed transform fields: title, stages, note (stage fields: title, badge, rows, code, lang, snippet, note; row fields: label, value, note, pruned; snippet fields: file, lines, highlight)",
+		},
+		{
+			BlockIndex: 3,
+			BlockType:  "transform",
+			Line:       25,
+			Message:    "transform requires between 2 and 6 stages (got 1)",
+			Hint:       "provide between 2 and 6 stages",
+		},
+		{
+			BlockIndex: 3,
+			BlockType:  "transform",
+			Line:       25,
+			Message:    "stage #1 (Only One): row #1: label is required",
+			Hint:       "add a label to row #1",
+		},
+		{
+			BlockType: "transform",
+			Line:      34,
+			Message:   "typed transform block cannot be nested inside a list",
+			Hint:      "move the transform fence to top level, unindented outside the list",
+		},
+	}
+
+	if diff := cmp.Diff(wantErrs, gotErrs); diff != "" {
+		t.Errorf("Parse(transform errors) mismatch (-want +got):\n%s", diff)
+	}
+}

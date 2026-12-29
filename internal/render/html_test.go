@@ -1082,7 +1082,61 @@ func TestRender_FeatureGatedCSS(t *testing.T) {
 			},
 			wantBlocks:   1,
 			wantInHead:   []string{".braid-schema-table{", ".braid-prose{", ".braid-prose pre.chroma{"},
-			absentInHead: []string{".braid-diagram-popover", ".braid-cards-grid{", ".braid-accordion-item{"},
+			absentInHead: []string{".braid-diagram-popover", ".braid-cards-grid{", ".braid-accordion-item{", ".braid-transform-stage{"},
+		},
+		{
+			name: "row-only transform without note enables only transform CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Row Transform"},
+				IntroNodes: []spec.Node{
+					&spec.TransformBlock{
+						Title: "Pipeline",
+						Stages: []spec.TransformStage{
+							{Title: "Input", Rows: []spec.TransformRow{{Label: "a", Value: "1"}, {Label: "noise", Pruned: true}}},
+							{Title: "Output", Rows: []spec.TransformRow{{Label: "b", Value: "2"}}},
+						},
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-transform-stage{"},
+			absentInHead: []string{"pre.chroma{", ".braid-prose{", ".braid-schema-table{", ".braid-diagram-popover"},
+		},
+		{
+			name: "transform with inline code and note enables transform, syntax, and prose CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Code Transform"},
+				IntroNodes: []spec.Node{
+					&spec.TransformBlock{
+						Stages: []spec.TransformStage{
+							{Title: "Input", Rows: []spec.TransformRow{{Label: "raw"}}},
+							{Title: "JSON", Lang: "json", Code: `{"ok": true}`},
+						},
+						Note: "Verified by unit tests.",
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-transform-stage{", "pre.chroma{", ".braid-prose{"},
+			absentInHead: []string{".braid-schema-table{", ".braid-diagram-popover", ".braid-accordion-item{"},
+		},
+		{
+			name: "row-only transform whose note contains fenced code enables syntax CSS",
+			doc: spec.Document{
+				Frontmatter: spec.Frontmatter{Title: "Transform Note Code"},
+				IntroNodes: []spec.Node{
+					&spec.TransformBlock{
+						Stages: []spec.TransformStage{
+							{Title: "Input", Rows: []spec.TransformRow{{Label: "a", Value: "1"}}},
+							{Title: "Output", Rows: []spec.TransformRow{{Label: "b", Value: "2"}}},
+						},
+						Note: "Fixture:\n\n```sh\ngo test ./...\n```",
+					},
+				},
+			},
+			wantBlocks:   1,
+			wantInHead:   []string{".braid-transform-stage{", ".braid-prose{", ".braid-prose pre.chroma{"},
+			absentInHead: []string{".braid-schema-table{", ".braid-diagram-popover", ".braid-accordion-item{"},
 		},
 	}
 
@@ -1173,5 +1227,60 @@ func TestRender_SchemaSharesDiagramIDsAndHoistedFonts(t *testing.T) {
 	}
 	if !strings.Contains(body, `id="d2-zoom-1"`) || !strings.Contains(body, `id="d2-zoom-2"`) {
 		t.Errorf("expected distinct popover IDs d2-zoom-1 and d2-zoom-2 across d2 and schema blocks")
+	}
+}
+
+func TestRender_TransformSnippetCountsAndZeroJS(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := findTestRepoRoot(t)
+	fileResolver, err := resolver.NewFileResolver(repoRoot)
+	if err != nil {
+		t.Fatalf("create file resolver: %v", err)
+	}
+
+	doc := spec.Document{
+		Frontmatter: spec.Frontmatter{Title: "Transform Integration"},
+		IntroNodes: []spec.Node{
+			&spec.TransformBlock{
+				BlockIndex: 1,
+				SourceLine: 4,
+				Title:      "Invoice Flow",
+				Stages: []spec.TransformStage{
+					{
+						Title: "Input",
+						Rows:  []spec.TransformRow{{Label: "qty", Value: "2"}},
+					},
+					{
+						Title: "Model",
+						Snippet: &spec.SnippetRef{
+							File:      "testdata/sample-src/invoice.go",
+							Lines:     "1-5",
+							StartLine: 1,
+							EndLine:   5,
+						},
+					},
+				},
+			},
+		},
+	}
+
+	res, valErrs, err := render.Render(t.Context(), doc, fileResolver)
+	if err != nil || len(valErrs) > 0 {
+		t.Fatalf("Render() failed: valErrs=%v err=%v", valErrs, err)
+	}
+	assertValidZeroJSHTML(t, res.HTML)
+
+	if res.BlockCount != 1 || res.SnippetCount != 1 {
+		t.Errorf("counts = (blocks=%d, snippets=%d), want (1, 1)", res.BlockCount, res.SnippetCount)
+	}
+	head, _, ok := strings.Cut(string(res.HTML), "<body>")
+	if !ok {
+		t.Fatal("rendered HTML missing <body>")
+	}
+	for _, want := range []string{".braid-transform-stage{", "pre.chroma{"} {
+		if !strings.Contains(head, want) {
+			t.Errorf("<head> missing %q", want)
+		}
 	}
 }

@@ -53,6 +53,20 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 	if strings.Contains(schemaOnly, ".braid-diagram-popover") {
 		t.Errorf("AssembleCSS(FeatureSchema) unexpectedly included diagram styles")
 	}
+	if strings.Contains(schemaOnly, ".braid-transform-stage") {
+		t.Errorf("AssembleCSS(FeatureSchema) unexpectedly included transform styles")
+	}
+
+	transformOnly := assets.AssembleCSS(assets.FeatureTransform)
+	if !strings.Contains(transformOnly, ".braid-transform-stage") {
+		t.Errorf("AssembleCSS(FeatureTransform) missing transform styles")
+	}
+	if !strings.Contains(transformOnly, `content:"→" / ""`) {
+		t.Errorf("AssembleCSS(FeatureTransform) did not preserve accessible generated-content alt text syntax")
+	}
+	if strings.Contains(transformOnly, ".braid-schema-table") {
+		t.Errorf("AssembleCSS(FeatureTransform) unexpectedly included schema styles")
+	}
 
 	all := assets.StyleCSS
 	if len(all) <= len(coreOnly) {

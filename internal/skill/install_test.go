@@ -298,7 +298,7 @@ func TestEmbeddedSkillContract(t *testing.T) {
 		collectNodes(ch.Nodes)
 	}
 
-	wantBlocks := []string{"d2", "snippet", "compare", "cards", "steps", "chart", "callout", "accordion", "schema"}
+	wantBlocks := []string{"d2", "snippet", "compare", "cards", "steps", "chart", "callout", "accordion", "schema", "transform"}
 	for _, bt := range wantBlocks {
 		if !seenBlocks[bt] {
 			t.Errorf("SKILL.md is missing a valid %q example block", bt)

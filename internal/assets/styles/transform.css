@@ -1,0 +1,309 @@
+@layer components {
+  /* Multi-stage data transformation pipeline: horizontal & wrapping multi-row grid */
+  .braid-transform {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .braid-transform-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-text);
+    letter-spacing: -0.005em;
+  }
+
+  .braid-transform-stage-wrap {
+    container-type: inline-size;
+  }
+
+  .braid-transform-stages {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2rem;
+    column-gap: 1.75rem;
+  }
+
+  .braid-transform-stage {
+    position: relative;
+    display: flex;
+    min-inline-size: 0;
+  }
+
+  /* Decorative directional connectors stay silent to screen readers (WCAG F87);
+     sequence order is conveyed natively by <ol> and stage numbers in the DOM. */
+  .braid-transform-stage:not(:last-child)::after {
+    content: "↓";
+    content: "↓" / "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: -1.6rem;
+    margin-inline: auto;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    display: grid;
+    place-items: center;
+    color: var(--color-accent);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+  }
+
+  @container (min-width: 38rem) {
+    .braid-transform-stages {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: var(--space-5);
+    }
+
+    .braid-transform-stages > .braid-transform-stage:not(:last-child)::after {
+      content: "→";
+      content: "→" / "";
+      inset-inline: auto -1.5rem;
+      inset-block: 0;
+      margin: auto 0;
+    }
+
+    /* Suppress end-of-row connectors so wrapped grids never point into the wrong column. */
+    .braid-transform-stages > .braid-transform-stage:nth-child(2n)::after {
+      content: none;
+    }
+  }
+
+  @container (min-width: 56rem) {
+    .braid-transform-stages:is([data-stages="3"], [data-stages="5"], [data-stages="6"]) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .braid-transform-stages:is([data-stages="3"], [data-stages="5"], [data-stages="6"]) > .braid-transform-stage:not(:nth-child(3n)):not(:last-child)::after {
+      content: "→";
+      content: "→" / "";
+    }
+
+    .braid-transform-stages:is([data-stages="3"], [data-stages="5"], [data-stages="6"]) > .braid-transform-stage:nth-child(3n)::after {
+      content: none;
+    }
+  }
+
+  .braid-transform-card {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    overflow: clip;
+  }
+
+  .braid-transform-stage-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 0.6rem 0.85rem;
+    background-color: var(--color-surface-subtle);
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .braid-transform-stage-heading {
+    display: inline-flex;
+    align-items: safe center;
+    gap: 0.45rem;
+    min-inline-size: 0;
+  }
+
+  .braid-transform-stage-num {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.55rem;
+    padding: 0.1rem 0.35rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-accent-soft);
+    border: 1px solid var(--color-accent-border);
+    color: var(--color-accent-hover);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+  }
+
+  .braid-transform-stage-title {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--color-text);
+    line-height: 1.3;
+    overflow-wrap: break-word;
+  }
+
+  .braid-transform-badge {
+    flex: 0 0 auto;
+    padding: 0.1rem 0.45rem;
+    border-radius: var(--radius-pill);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 650;
+    line-height: 1.3;
+  }
+
+  .braid-transform-rows {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.7rem 0.85rem;
+    font-size: 0.81rem;
+    line-height: 1.45;
+  }
+
+  .braid-transform-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding-block-end: 0.45rem;
+    border-block-end: 1px dashed var(--color-border);
+  }
+
+  .braid-transform-row:last-child {
+    padding-block-end: 0;
+    border-block-end: 0;
+  }
+
+  .braid-transform-row[data-pruned] {
+    padding: 0.4rem 0.55rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--tone-warning-bg);
+    border: 1px solid var(--tone-warning-border);
+    color: var(--tone-warning-text);
+  }
+
+  .braid-transform-row-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe baseline;
+    justify-content: space-between;
+    gap: 0.2rem 0.6rem;
+  }
+
+  .braid-transform-row-label {
+    color: var(--color-text);
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+
+  .braid-transform-row-value {
+    margin-inline-start: auto;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .braid-transform-del {
+    text-decoration: line-through;
+    color: var(--tone-warning-text);
+  }
+
+  .braid-transform-row-note {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+
+  .braid-transform-row[data-pruned] .braid-transform-row-note {
+    color: var(--tone-warning-text);
+  }
+
+  .braid-transform-code-wrap {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    background-color: var(--color-surface-code);
+  }
+
+  .braid-transform-code-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: safe center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: 0.35rem 0.8rem;
+    background-color: color-mix(in oklab, var(--color-surface-subtle) 65%, var(--color-surface-code));
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .braid-transform-path {
+    font-size: 0.72rem;
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .braid-transform-lines {
+    padding: 0.05rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .braid-transform-code {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .braid-transform-stage-note {
+    padding: 0.5rem 0.85rem;
+    border-block-start: 1px solid var(--color-border);
+    background-color: var(--color-surface-subtle);
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: var(--color-text-muted);
+    overflow-wrap: break-word;
+  }
+
+  .braid-transform-note {
+    padding: 0.75rem 1rem;
+    background-color: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    font-size: 0.88rem;
+    color: var(--color-text-muted);
+  }
+}
+
+@layer utilities {
+  @media (forced-colors: active) {
+    .braid-transform-card,
+    .braid-transform-stage-num,
+    .braid-transform-badge,
+    .braid-transform-row[data-pruned],
+    .braid-transform-note {
+      border: 1px solid CanvasText;
+    }
+  }
+
+  @media print {
+    .braid-transform-card {
+      box-shadow: none;
+      break-inside: avoid;
+    }
+  }
+}

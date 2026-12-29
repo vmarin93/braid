@@ -975,3 +975,232 @@ func indexedLabel(num int, name string) string {
 	}
 	return fmt.Sprintf("#%d (%s)", num, name)
 }
+
+// SnippetRef is a reusable repository file-slice reference embedded inside
+// compound blocks (such as TransformStage).
+type SnippetRef struct {
+	File      string `yaml:"file"`
+	Lines     string `yaml:"lines"`
+	Highlight []int  `yaml:"highlight"`
+
+	// StartLine and EndLine are populated by Validate() from Lines; yaml:"-" keeps
+	// them out of strict YAML decoding so agents cannot set them directly.
+	StartLine int `yaml:"-"`
+	EndLine   int `yaml:"-"`
+}
+
+// Validate checks the file path, line range, and highlight bounds, populating
+// StartLine and EndLine on success.
+func (r *SnippetRef) Validate(blockType, fieldPrefix string) []ValidationError {
+	if r == nil {
+		return nil
+	}
+	// Clear derived bounds up front so failed re-validation never leaves stale line numbers.
+	r.StartLine = 0
+	r.EndLine = 0
+
+	start, end, errs := validateFileSlice(blockType, fieldPrefix, &r.File, r.Lines, r.Highlight)
+	if len(errs) == 0 {
+		r.StartLine = start
+		r.EndLine = end
+	}
+	return errs
+}
+
+const (
+	// MinTransformStages and MaxTransformStages bound pipeline length so stages
+	// stay scannable across horizontal and wrapped multi-row layouts.
+	MinTransformStages = 2
+	MaxTransformStages = 6
+)
+
+// TransformBlock renders 2–6 connected pipeline stages showing how data mutates
+// across transformations via structured rows, inline code, or zero-echo snippets.
+type TransformBlock struct {
+	BlockMeta `yaml:"-"`
+	Title     string           `yaml:"title"`
+	Stages    []TransformStage `yaml:"stages"`
+	Note      string           `yaml:"note"`
+}
+
+// TransformStage describes one transformation step inside a TransformBlock.
+// Exactly one body kind must be set: Rows, Code (+ optional Lang), or Snippet.
+type TransformStage struct {
+	Title   string         `yaml:"title"`
+	Badge   string         `yaml:"badge"`
+	Rows    []TransformRow `yaml:"rows"`
+	Code    string         `yaml:"code"`
+	Lang    string         `yaml:"lang"`
+	Snippet *SnippetRef    `yaml:"snippet"`
+	Note    string         `yaml:"note"`
+}
+
+// IsSnippetBacked reports whether the stage references a repository file slice.
+func (s TransformStage) IsSnippetBacked() bool {
+	return s.Snippet != nil
+}
+
+// HasCode reports whether the stage contains an inline code body.
+func (s TransformStage) HasCode() bool {
+	return strings.TrimSpace(s.Code) != ""
+}
+
+// TransformRow describes one labeled data entry inside a row-based TransformStage.
+type TransformRow struct {
+	Label  string `yaml:"label"`
+	Value  string `yaml:"value"`
+	Note   string `yaml:"note"`
+	Pruned bool   `yaml:"pruned"`
+}
+
+func (*TransformBlock) node()             {}
+func (*TransformBlock) BlockType() string { return "transform" }
+
+func (b *TransformBlock) Validate() []ValidationError {
+	if b == nil {
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "block is nil",
+		}}
+	}
+
+	if len(b.Stages) == 0 {
+		return []ValidationError{{
+			BlockType: b.BlockType(),
+			Message:   "stages is required",
+			Hint:      fmt.Sprintf("add between %d and %d stages showing how data mutates across the pipeline", MinTransformStages, MaxTransformStages),
+		}}
+	}
+
+	var errs []ValidationError
+	if len(b.Stages) < MinTransformStages || len(b.Stages) > MaxTransformStages {
+		errs = append(errs, ValidationError{
+			BlockType: b.BlockType(),
+			Message:   fmt.Sprintf("transform requires between %d and %d stages (got %d)", MinTransformStages, MaxTransformStages, len(b.Stages)),
+			Hint:      fmt.Sprintf("provide between %d and %d stages", MinTransformStages, MaxTransformStages),
+		})
+	}
+
+	for i := range b.Stages {
+		errs = append(errs, b.Stages[i].validate(b.BlockType(), i+1)...)
+	}
+
+	if len(errs) > 0 {
+		for i := range b.Stages {
+			if b.Stages[i].Snippet != nil {
+				b.Stages[i].Snippet.StartLine = 0
+				b.Stages[i].Snippet.EndLine = 0
+			}
+		}
+	}
+
+	return errs
+}
+
+func (s *TransformStage) validate(blockType string, stageNum int) []ValidationError {
+	// Clear derived snippet bounds up front even if validation fails on another field.
+	if s.Snippet != nil {
+		s.Snippet.StartLine = 0
+		s.Snippet.EndLine = 0
+	}
+
+	title := strings.TrimSpace(s.Title)
+	stageLabel := indexedLabel(stageNum, title)
+	prefix := fmt.Sprintf("stage %s: ", stageLabel)
+
+	var errs []ValidationError
+	if title == "" {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("stage #%d: title is required", stageNum),
+			Hint:      fmt.Sprintf("add a concise title to stage #%d", stageNum),
+		})
+	}
+
+	hasRows := s.Rows != nil
+	hasCode := s.Code != ""
+	hasSnippet := s.Snippet != nil
+	hasLang := strings.TrimSpace(s.Lang) != ""
+
+	var kinds []string
+	if hasRows {
+		kinds = append(kinds, "rows")
+	}
+	if hasCode {
+		kinds = append(kinds, "code")
+	}
+	if hasSnippet {
+		kinds = append(kinds, "snippet")
+	}
+
+	if hasCode {
+		s.Lang = strings.TrimSpace(s.Lang)
+	} else if hasLang {
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   prefix + "lang is only supported with inline code",
+			Hint:      "remove lang or set inline code on this stage",
+		})
+	}
+
+	switch len(kinds) {
+	case 0:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   prefix + "body is required",
+			Hint:      "set exactly one of rows, code (+ optional lang), or snippet (file + lines)",
+		})
+	case 1:
+		switch {
+		case hasRows:
+			errs = append(errs, validateTransformRows(blockType, prefix, s.Rows)...)
+		case hasCode:
+			if strings.TrimSpace(s.Code) == "" {
+				errs = append(errs, ValidationError{
+					BlockType: blockType,
+					Message:   prefix + "code must not be empty",
+					Hint:      "provide non-empty inline code or switch to rows / snippet",
+				})
+			}
+		case hasSnippet:
+			errs = append(errs, s.Snippet.Validate(blockType, prefix+"snippet: ")...)
+		}
+	default:
+		errs = append(errs, ValidationError{
+			BlockType: blockType,
+			Message:   fmt.Sprintf("%scannot combine %s in one stage", prefix, strings.Join(kinds, " and ")),
+			Hint:      "use exactly one body kind per stage: rows, code, or snippet",
+		})
+	}
+
+	if len(errs) > 0 && s.Snippet != nil {
+		s.Snippet.StartLine = 0
+		s.Snippet.EndLine = 0
+	}
+
+	return errs
+}
+
+func validateTransformRows(blockType, stagePrefix string, rows []TransformRow) []ValidationError {
+	if len(rows) == 0 {
+		return []ValidationError{{
+			BlockType: blockType,
+			Message:   stagePrefix + "rows must contain at least one item",
+			Hint:      "add at least one row with a label (and optional value, note, pruned)",
+		}}
+	}
+
+	var errs []ValidationError
+	for i, row := range rows {
+		rowNum := i + 1
+		if strings.TrimSpace(row.Label) == "" {
+			errs = append(errs, ValidationError{
+				BlockType: blockType,
+				Message:   fmt.Sprintf("%srow #%d: label is required", stagePrefix, rowNum),
+				Hint:      fmt.Sprintf("add a label to row #%d", rowNum),
+			})
+		}
+	}
+
+	return errs
+}

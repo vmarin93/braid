@@ -51,6 +51,57 @@ var snippetTmpl = template.Must(template.New("snippet").Parse(
 		`{{- end -}}`,
 ))
 
+type resolvedSnippet struct {
+	Path      string
+	LineBadge string
+	Code      template.HTML
+}
+
+func resolveAndHighlightSnippet(
+	meta spec.BlockMeta,
+	blockType, msgPrefix, errLabel, title string,
+	ref spec.SnippetRef,
+	reader SnippetReader,
+) (resolvedSnippet, *spec.ValidationError, error) {
+	slice, err := reader.ReadSlice(ref.File, ref.StartLine, ref.EndLine)
+	if err != nil {
+		if valErr, ok := mapSliceReadError(meta, blockType, ref.File, msgPrefix, err); ok {
+			return resolvedSnippet{}, &valErr, nil
+		}
+		return resolvedSnippet{}, nil, fmt.Errorf("read %s %q: %w", errLabel, ref.File, err)
+	}
+
+	displayPath := slice.Path
+	if displayPath == "" {
+		displayPath = ref.File
+	}
+	startLine := slice.StartLine
+	if startLine == 0 {
+		startLine = ref.StartLine
+	}
+	endLine := slice.EndLine
+	if endLine == 0 {
+		endLine = ref.EndLine
+	}
+	filename := slice.Filename
+	if filename == "" {
+		filename = filepath.Base(displayPath)
+	}
+
+	ariaLabel := snippetAriaLabel(title, displayPath, startLine, endLine)
+	highlighted, err := highlightCode(slice.Content, filename, startLine, ref.Highlight, ariaLabel)
+	if err != nil {
+		return resolvedSnippet{}, nil, fmt.Errorf("highlight %s %q: %w", errLabel, displayPath, err)
+	}
+
+	return resolvedSnippet{
+		Path:      displayPath,
+		LineBadge: formatLineBadge(startLine, endLine),
+		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
+		Code: template.HTML(highlighted),
+	}, nil, nil
+}
+
 // RenderSnippet resolves block's file slice via reader, highlights it with Chroma
 // using CSS classes, and returns zero-JS semantic HTML.
 //
@@ -66,46 +117,29 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 		return "", []spec.ValidationError{missingRootError(block.BlockMeta, block.BlockType())}, nil
 	}
 
-	slice, err := reader.ReadSlice(block.File, block.StartLine, block.EndLine)
+	ref := spec.SnippetRef{
+		File:      block.File,
+		Lines:     block.Lines,
+		Highlight: block.Highlight,
+		StartLine: block.StartLine,
+		EndLine:   block.EndLine,
+	}
+	resolved, valErr, err := resolveAndHighlightSnippet(block.BlockMeta, block.BlockType(), "", "snippet", block.Title, ref, reader)
 	if err != nil {
-		if valErr, ok := mapSliceReadError(block.BlockMeta, block.BlockType(), block.File, "", err); ok {
-			return "", []spec.ValidationError{valErr}, nil
-		}
-		return "", nil, fmt.Errorf("read snippet %q: %w", block.File, err)
+		return "", nil, err
 	}
-
-	displayPath := slice.Path
-	if displayPath == "" {
-		displayPath = block.File
-	}
-	startLine := slice.StartLine
-	if startLine == 0 {
-		startLine = block.StartLine
-	}
-	endLine := slice.EndLine
-	if endLine == 0 {
-		endLine = block.EndLine
-	}
-	filename := slice.Filename
-	if filename == "" {
-		filename = filepath.Base(displayPath)
-	}
-
-	ariaLabel := snippetAriaLabel(block.Title, displayPath, startLine, endLine)
-	highlighted, err := highlightCode(slice.Content, filename, startLine, block.Highlight, ariaLabel)
-	if err != nil {
-		return "", nil, fmt.Errorf("highlight snippet %q: %w", displayPath, err)
+	if valErr != nil {
+		return "", []spec.ValidationError{*valErr}, nil
 	}
 
 	view := snippetView{
 		Collapsed: block.Collapsed,
 		Title:     strings.TrimSpace(block.Title),
-		Path:      displayPath,
-		LineBadge: formatLineBadge(startLine, endLine),
-		//nolint:gosec // G203: formatHighlightedCode escapes every source token and aria-label with html.EscapeString.
-		Code: template.HTML(highlighted),
+		Path:      resolved.Path,
+		LineBadge: resolved.LineBadge,
+		Code:      resolved.Code,
 	}
-	rendered, err := execHTML(snippetTmpl, view, fmt.Sprintf("snippet template for %q", displayPath))
+	rendered, err := execHTML(snippetTmpl, view, fmt.Sprintf("snippet template for %q", resolved.Path))
 	if err != nil {
 		return "", nil, err
 	}

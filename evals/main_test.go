@@ -709,6 +709,7 @@ func TestFormatBlockTags_IncludesAllBlockTypes(t *testing.T) {
 		Callouts:   1,
 		Accordions: 1,
 		Schemas:    2,
+		Transforms: 1,
 	}
 	want := []string{
 		"1 d2",
@@ -720,6 +721,7 @@ func TestFormatBlockTags_IncludesAllBlockTypes(t *testing.T) {
 		"1 callout",
 		"1 accordion",
 		"2 schema",
+		"1 transform",
 	}
 	if diff := cmp.Diff(want, formatBlockTags(counts)); diff != "" {
 		t.Errorf("formatBlockTags() mismatch (-want +got):\n%s", diff)

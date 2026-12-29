@@ -476,6 +476,30 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 			}
 		}
 		return frag, "", nil
+	case *spec.TransformBlock:
+		frag, blockErrs, err := RenderTransform(b, s.reader)
+		if err != nil {
+			return "", "", err
+		}
+		for _, e := range blockErrs {
+			s.valErrs.Add(e)
+		}
+		if len(blockErrs) == 0 {
+			s.blockCount++
+			s.usedFeatures |= assets.FeatureTransform
+			for _, st := range b.Stages {
+				if st.IsSnippetBacked() {
+					s.snippetCount++
+				}
+			}
+			if strings.TrimSpace(b.Note) != "" {
+				s.usedFeatures |= assets.FeatureProse
+			}
+			if strings.Contains(string(frag), chromaPrePrefix) {
+				s.usedFeatures |= assets.FeatureSyntax
+			}
+		}
+		return frag, "", nil
 	default:
 		return "", "", fmt.Errorf("render document: unsupported node type %T", node)
 	}

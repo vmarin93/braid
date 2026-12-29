@@ -18,12 +18,13 @@ const (
 	FeatureCompare
 	FeatureAccordion
 	FeatureSchema
+	FeatureTransform
 	FeatureDiagram
 	FeatureSyntax
 
 	// FeatureAll enables every built-in CSS partial.
 	FeatureAll = FeatureProse | FeatureCards | FeatureSteps | FeatureCallout |
-		FeatureChart | FeatureSnippet | FeatureCompare | FeatureAccordion | FeatureSchema | FeatureDiagram | FeatureSyntax
+		FeatureChart | FeatureSnippet | FeatureCompare | FeatureAccordion | FeatureSchema | FeatureTransform | FeatureDiagram | FeatureSyntax
 )
 
 var (
@@ -47,6 +48,8 @@ var (
 	accordionCSS string
 	//go:embed styles/schema.css
 	schemaCSS string
+	//go:embed styles/transform.css
+	transformCSS string
 	//go:embed styles/diagram.css
 	diagramCSS string
 	//go:embed styles/syntax.css
@@ -70,6 +73,7 @@ var (
 		{feature: FeatureCompare, css: minifyCSS(compareCSS)},
 		{feature: FeatureAccordion, css: minifyCSS(accordionCSS)},
 		{feature: FeatureSchema, css: minifyCSS(schemaCSS)},
+		{feature: FeatureTransform, css: minifyCSS(transformCSS)},
 		{feature: FeatureDiagram, css: minifyCSS(diagramCSS)},
 		{feature: FeatureSyntax, css: minifyCSS(syntaxCSS)},
 	}
