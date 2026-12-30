@@ -29,3 +29,7 @@ fi
 [tasks.test]
 description = "Run Go tests with race detector"
 run = "gotestsum -f testdox --format-icons octicons --format-hide-empty-pkg -- -race ./..."
+
+[tasks.install]
+description = "Install the braid CLI binary into GOBIN or GOPATH/bin"
+run = "go install ./cmd/braid"

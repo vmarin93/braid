@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
@@ -28,6 +29,10 @@ const (
 	// Cap Markdown source files well above realistic explainer documents to avoid OOM on accidental binary/log inputs.
 	maxInputFileBytes = 10 << 20 // 10 MiB
 )
+
+// version may be set at link time via -ldflags "-X main.version=v0.1.0".
+// When empty, currentVersion falls back to Go module build info.
+var version string
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -49,6 +54,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return runCompile(ctx, false, args[1:], stdout, stderr)
 	case "skill":
 		return runSkill(args[1:], stdout, stderr)
+	case "version", "-v", "--version":
+		return runVersion(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		return runHelp(args[1:], stdout, stderr)
 	default:
@@ -73,6 +80,9 @@ func runHelp(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	case "skill":
 		printSkillUsage(stdout)
+		return exitOK
+	case "version":
+		printVersionUsage(stdout)
 		return exitOK
 	default:
 		_, _ = fmt.Fprintf(stderr, "braid: unknown help topic %q\n\n", topic)
@@ -567,6 +577,38 @@ func runSkillInstall(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		printVersionUsage(stdout)
+		return exitOK
+	}
+	if len(args) > 0 {
+		_, _ = fmt.Fprintf(stderr, "braid version: unexpected argument %q\n\n", args[0])
+		printVersionUsage(stderr)
+		return exitUsage
+	}
+
+	_, _ = fmt.Fprintf(stdout, "braid %s\n", currentVersion())
+	return exitOK
+}
+
+func currentVersion() string {
+	info, _ := debug.ReadBuildInfo()
+	return resolveVersion(version, info)
+}
+
+func resolveVersion(override string, info *debug.BuildInfo) string {
+	if v := strings.TrimSpace(override); v != "" {
+		return v
+	}
+	if info != nil {
+		if v := strings.TrimSpace(info.Main.Version); v != "" && v != "(devel)" {
+			return v
+		}
+	}
+	return "dev"
+}
+
 func printRootUsage(w io.Writer) {
 	_, _ = fmt.Fprint(w, `Usage:
   braid <command> [flags] [arguments]
@@ -575,6 +617,7 @@ Commands:
   build      Compile a Braid Markdown document into a standalone zero-JS HTML file
   validate   Validate frontmatter, blocks, D2 diagrams, and snippet line bounds
   skill      Print or install the embedded agent SKILL.md
+  version    Print the installed Braid version (-v, --version)
 
 Run 'braid <command> --help' for command-specific flags.
 `)
@@ -612,5 +655,12 @@ Flags (install):
   --global       Install to user-global skill directory instead of workspace
   --root dir     Workspace root directory (auto-detected from git if omitted)
   --agent name   Target agent layout: agy (default), claude, codex, or all
+`)
+}
+
+func printVersionUsage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage:
+  braid version
+  braid -v | --version
 `)
 }

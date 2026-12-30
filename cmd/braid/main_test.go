@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -347,6 +348,9 @@ func TestCLIUsageHelpAndErrors(t *testing.T) {
 		{name: "help build", args: []string{"help", "build"}, wantCode: exitOK, wantStdout: "braid build", wantEmptyStderr: true},
 		{name: "help validate", args: []string{"help", "validate"}, wantCode: exitOK, wantStdout: "braid validate", wantEmptyStderr: true},
 		{name: "help skill", args: []string{"help", "skill"}, wantCode: exitOK, wantStdout: "braid skill install", wantEmptyStderr: true},
+		{name: "help version", args: []string{"help", "version"}, wantCode: exitOK, wantStdout: "braid version", wantEmptyStderr: true},
+		{name: "version help flag", args: []string{"version", "--help"}, wantCode: exitOK, wantStdout: "braid -v | --version", wantEmptyStderr: true},
+		{name: "version extra arg", args: []string{"version", "extra"}, wantCode: exitUsage, wantStderr: `unexpected argument "extra"`},
 		{name: "skill help flag", args: []string{"skill", "--help"}, wantCode: exitOK, wantStdout: "braid skill install", wantEmptyStderr: true},
 		{name: "skill install help flag", args: []string{"skill", "install", "-h"}, wantCode: exitOK, wantStdout: "braid skill install", wantEmptyStderr: true},
 		{name: "skill unknown subcommand", args: []string{"skill", "nope"}, wantCode: exitUsage, wantStderr: `unknown subcommand "nope"`},
@@ -590,5 +594,85 @@ func TestSkillInstallGlobal(t *testing.T) {
 		if got := readFixtureFile(t, p); got != skill.Content() {
 			t.Errorf("global skill at %q does not match skill.Content()", p)
 		}
+	}
+}
+
+func TestVersionCommand(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"version", "-v", "--version"} {
+		t.Run(arg, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			code := run(t.Context(), []string{arg}, &stdout, &stderr)
+			if code != exitOK {
+				t.Fatalf("code = %d, want %d; stderr=%q", code, exitOK, stderr.String())
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("unexpected stderr: %q", stderr.String())
+			}
+			got := stdout.String()
+			ver, ok := strings.CutPrefix(got, "braid ")
+			if !ok || !strings.HasSuffix(got, "\n") || strings.TrimSpace(ver) == "" {
+				t.Errorf("stdout = %q, want %q with non-empty version", got, "braid <version>\\n")
+			}
+		})
+	}
+}
+
+func TestResolveVersion(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		override string
+		info     *debug.BuildInfo
+		want     string
+	}{
+		{
+			name:     "explicit ldflags override wins",
+			override: " v0.1.0 ",
+			info:     &debug.BuildInfo{Main: debug.Module{Version: "v0.0.9"}},
+			want:     "v0.1.0",
+		},
+		{
+			name: "tagged module version from go install",
+			info: &debug.BuildInfo{Main: debug.Module{Version: "v0.1.0"}},
+			want: "v0.1.0",
+		},
+		{
+			name: "dirty tagged version",
+			info: &debug.BuildInfo{Main: debug.Module{Version: "v0.1.0+dirty"}},
+			want: "v0.1.0+dirty",
+		},
+		{
+			name: "local VCS pseudo-version from Go 1.24+",
+			info: &debug.BuildInfo{Main: debug.Module{Version: "v0.0.0-20261230083315-1d480487c82c+dirty"}},
+			want: "v0.0.0-20261230083315-1d480487c82c+dirty",
+		},
+		{
+			name: "devel build without VCS stamping falls back to dev",
+			info: &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}},
+			want: "dev",
+		},
+		{
+			name: "empty module version falls back to dev",
+			info: &debug.BuildInfo{},
+			want: "dev",
+		},
+		{
+			name: "nil build info falls back to dev",
+			info: nil,
+			want: "dev",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := resolveVersion(tc.override, tc.info); got != tc.want {
+				t.Errorf("resolveVersion() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
