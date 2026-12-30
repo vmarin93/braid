@@ -95,8 +95,6 @@ func TestRenderScenario_AllViewsAndConsistentChipHues(t *testing.T) {
 					File:      "internal/limiter.go",
 					Lines:     "12-14",
 					Highlight: []int{13},
-					StartLine: 12,
-					EndLine:   14,
 				},
 			},
 		},
@@ -217,7 +215,7 @@ func TestRenderScenario_AccumulatesSnippetErrorsAndSurfacesRuntimeErrors(t *test
 			SourceLine: 30,
 			Scenarios: []spec.ScenarioItem{
 				{Label: "A", Body: "ok"},
-				{Label: "B", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1-2", StartLine: 1, EndLine: 2}},
+				{Label: "B", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1-2"}},
 			},
 		}
 		_, valErrs, err := RenderScenario(block, 1, nil)
@@ -248,8 +246,8 @@ func TestRenderScenario_AccumulatesSnippetErrorsAndSurfacesRuntimeErrors(t *test
 			BlockIndex: 5,
 			SourceLine: 44,
 			Scenarios: []spec.ScenarioItem{
-				{Label: "First", Snippet: &spec.SnippetRef{File: "missing1.go", Lines: "1-2", StartLine: 1, EndLine: 2}},
-				{Label: "Second", Snippet: &spec.SnippetRef{File: "missing2.go", Lines: "1-99", StartLine: 1, EndLine: 99}},
+				{Label: "First", Snippet: &spec.SnippetRef{File: "missing1.go", Lines: "1-2"}},
+				{Label: "Second", Snippet: &spec.SnippetRef{File: "missing2.go", Lines: "1-99"}},
 			},
 		}
 
@@ -289,7 +287,7 @@ func TestRenderScenario_AccumulatesSnippetErrorsAndSurfacesRuntimeErrors(t *test
 		}
 		block := &spec.ScenarioBlock{
 			Scenarios: []spec.ScenarioItem{
-				{Label: "First", Snippet: &spec.SnippetRef{File: "io.go", Lines: "1", StartLine: 1, EndLine: 1}},
+				{Label: "First", Snippet: &spec.SnippetRef{File: "io.go", Lines: "1"}},
 				{Label: "Second", Body: "ok"},
 			},
 		}

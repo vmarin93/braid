@@ -160,13 +160,7 @@ func renderCompareSide(
 
 	var snippet *spec.SnippetRef
 	if side.IsFileBacked() {
-		snippet = &spec.SnippetRef{
-			File:      side.File,
-			Lines:     side.Lines,
-			Highlight: side.Highlight,
-			StartLine: side.StartLine,
-			EndLine:   side.EndLine,
-		}
+		snippet = &side.SnippetRef
 	}
 
 	panel, valErrs, err := renderCodeOrSnippet(

@@ -261,6 +261,17 @@ func TestOutputOverwriteGuards(t *testing.T) {
 		t.Fatalf("create symlink: %v", err)
 	}
 
+	otherTarget := filepath.Join(dir, "other.html")
+	writeFixtureFile(t, otherTarget, "keep-me")
+	otherLink := filepath.Join(dir, "other-link.html")
+	if err := os.Symlink(otherTarget, otherLink); err != nil {
+		t.Fatalf("create other symlink: %v", err)
+	}
+	danglingLink := filepath.Join(dir, "dangling.html")
+	if err := os.Symlink(filepath.Join(dir, "does-not-exist.html"), danglingLink); err != nil {
+		t.Fatalf("create dangling symlink: %v", err)
+	}
+
 	existingDir := filepath.Join(dir, "out-dir")
 	if err := os.MkdirAll(existingDir, 0o750); err != nil {
 		t.Fatalf("mkdir out-dir: %v", err)
@@ -274,7 +285,9 @@ func TestOutputOverwriteGuards(t *testing.T) {
 		wantSub string
 	}{
 		{name: "same path as input", outPath: docPath, wantSub: "would overwrite input"},
-		{name: "symlink to input", outPath: linkPath, wantSub: "would overwrite input"},
+		{name: "symlink to input", outPath: linkPath, wantSub: "is a symlink"},
+		{name: "symlink to regular file", outPath: otherLink, wantSub: "is a symlink"},
+		{name: "dangling symlink", outPath: danglingLink, wantSub: "is a symlink"},
 		{name: "existing directory", outPath: existingDir, wantSub: "is a directory"},
 		{name: "trailing slash", outPath: filepath.Join(dir, "newdir") + "/", wantSub: "is a directory"},
 		{name: "dot segment", outPath: nonexistentParent + "/.", wantSub: "is a directory"},
@@ -294,6 +307,13 @@ func TestOutputOverwriteGuards(t *testing.T) {
 				t.Errorf("stderr = %q, want substring %q", stderr.String(), tc.wantSub)
 			}
 		})
+	}
+
+	if gotOther := readFixtureFile(t, otherTarget); gotOther != "keep-me" {
+		t.Errorf("symlink target was modified: content=%q", gotOther)
+	}
+	if _, err := os.Lstat(otherLink); err != nil {
+		t.Errorf("symlink %q disappeared: %v", otherLink, err)
 	}
 
 	if _, err := os.Stat(nonexistentParent); !os.IsNotExist(err) {

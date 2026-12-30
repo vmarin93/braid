@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vmarin93/braid/internal/fsutil"
 )
 
 //go:embed SKILL.md
@@ -149,7 +151,7 @@ func Install(destPath string) (InstallResult, error) {
 	if strings.ContainsRune(destPath, '\x00') {
 		return InstallResult{}, fmt.Errorf("destination path %q contains NUL byte", destPath)
 	}
-	if isDirectoryPath(destPath) {
+	if fsutil.IsDirectoryPath(destPath) {
 		return InstallResult{}, fmt.Errorf("destination %q is a directory, expected a file path", destPath)
 	}
 
@@ -184,7 +186,7 @@ func Install(destPath string) (InstallResult, error) {
 		status = InstallUpdated
 	}
 
-	if err := writeFileAtomic(destPath, []byte(content)); err != nil {
+	if err := fsutil.WriteFileAtomic(destPath, []byte(content)); err != nil {
 		return InstallResult{}, err
 	}
 
@@ -209,55 +211,4 @@ func fileMatchesContent(path string, want []byte) (bool, error) {
 		return false, fmt.Errorf("read existing %q: %w", path, err)
 	}
 	return bytes.Equal(got, want), nil
-}
-
-func isDirectoryPath(path string) bool {
-	if path == "." || path == ".." {
-		return true
-	}
-	for _, suffix := range []string{"/", `\`, "/.", "/..", `\.`, `\..`} {
-		if strings.HasSuffix(path, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	//nolint:gosec // G301: skill directories are intentionally readable by local agent tools.
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create skill directory %q: %w", dir, err)
-	}
-
-	tmp, err := os.CreateTemp(dir, ".braid-skill-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp skill file in %q: %w", dir, err)
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write skill %q: %w", path, err)
-	}
-	//nolint:gosec // G302: SKILL.md is a readable documentation file (0644 instead of CreateTemp's 0600).
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("set permissions on skill %q: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close skill %q: %w", path, err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename skill %q: %w", path, err)
-	}
-
-	cleanup = false
-	return nil
 }

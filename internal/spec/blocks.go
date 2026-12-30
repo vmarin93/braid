@@ -586,17 +586,10 @@ func (b *CalloutBlock) Validate() []ValidationError {
 
 // SnippetBlock references a line slice of a real source file resolved from disk during rendering.
 type SnippetBlock struct {
-	BlockMeta `yaml:"-"`
-	Title     string `yaml:"title"`
-	File      string `yaml:"file"`
-	Lines     string `yaml:"lines"`
-	Highlight []int  `yaml:"highlight"`
-	Open      bool   `yaml:"open"`
-
-	// StartLine and EndLine are populated by Validate() from Lines; yaml:"-" keeps
-	// them out of strict YAML decoding so agents cannot set them directly.
-	StartLine int `yaml:"-"`
-	EndLine   int `yaml:"-"`
+	BlockMeta  `yaml:"-"`
+	Title      string `yaml:"title"`
+	SnippetRef `yaml:",inline"`
+	Open       bool `yaml:"open"`
 }
 
 func (*SnippetBlock) node()             {}
@@ -610,17 +603,7 @@ func (b *SnippetBlock) Validate() []ValidationError {
 		}}
 	}
 
-	// Clear derived bounds up front so failed re-validation never leaves stale line numbers.
-	b.StartLine = 0
-	b.EndLine = 0
-
-	start, end, errs := validateFileSlice(b.BlockType(), "", &b.File, b.Lines, b.Highlight)
-	if len(errs) == 0 {
-		b.StartLine = start
-		b.EndLine = end
-	}
-
-	return errs
+	return b.SnippetRef.Validate(b.BlockType(), "")
 }
 
 // CompareBlock renders two stacked before/after code panels with an optional
@@ -639,18 +622,11 @@ type CompareBlock struct {
 // Exactly one code source must be set: inline Code (+ optional Lang) or a
 // repository file slice (File + Lines + optional Highlight).
 type CompareSide struct {
-	Title     string `yaml:"title"`
-	Subtitle  string `yaml:"subtitle"`
-	Lang      string `yaml:"lang"`
-	Code      string `yaml:"code"`
-	File      string `yaml:"file"`
-	Lines     string `yaml:"lines"`
-	Highlight []int  `yaml:"highlight"`
-
-	// StartLine and EndLine are populated by Validate() from Lines in file-slice
-	// mode; yaml:"-" keeps them out of strict YAML decoding.
-	StartLine int `yaml:"-"`
-	EndLine   int `yaml:"-"`
+	Title      string `yaml:"title"`
+	Subtitle   string `yaml:"subtitle"`
+	Lang       string `yaml:"lang"`
+	Code       string `yaml:"code"`
+	SnippetRef `yaml:",inline"`
 }
 
 // IsFileBacked reports whether the side references a repository file slice.
@@ -685,10 +661,6 @@ func (b *CompareBlock) Validate() []ValidationError {
 }
 
 func (s *CompareSide) validate(blockType, sideName string) []ValidationError {
-	// Clear derived bounds up front so failed re-validation never leaves stale line numbers.
-	s.StartLine = 0
-	s.EndLine = 0
-
 	prefix := sideName + ": "
 	var errs []ValidationError
 
@@ -729,8 +701,7 @@ func (s *CompareSide) validate(blockType, sideName string) []ValidationError {
 			})
 		}
 	default:
-		start, end, sliceErrs := validateFileSlice(blockType, prefix, &s.File, s.Lines, s.Highlight)
-		errs = append(errs, sliceErrs...)
+		errs = append(errs, s.Validate(blockType, prefix)...)
 		if hasLang {
 			errs = append(errs, ValidationError{
 				BlockType: blockType,
@@ -738,16 +709,12 @@ func (s *CompareSide) validate(blockType, sideName string) []ValidationError {
 				Hint:      "remove lang (syntax highlighting is inferred from the file path)",
 			})
 		}
-		if len(errs) == 0 {
-			s.StartLine = start
-			s.EndLine = end
-		}
 	}
 
 	return errs
 }
 
-func validateFileSlice(blockType, fieldPrefix string, file *string, lines string, highlight []int) (int, int, []ValidationError) {
+func validateFileSlice(blockType, fieldPrefix string, file *string, lines string, highlight []int) []ValidationError {
 	var errs []ValidationError
 
 	trimmedFile := strings.TrimSpace(*file)
@@ -817,7 +784,7 @@ func validateFileSlice(blockType, fieldPrefix string, file *string, lines string
 		}
 	}
 
-	return start, end, errs
+	return errs
 }
 
 // AccordionBlock renders a stack of native <details> deep-dive panels.
@@ -1219,34 +1186,24 @@ func indexedLabel(num int, name string) string {
 }
 
 // SnippetRef is a reusable repository file-slice reference embedded inside
-// compound blocks (such as TransformStage).
+// SnippetBlock, CompareSide, and compound blocks (such as TransformStage and ScenarioItem).
 type SnippetRef struct {
 	File      string `yaml:"file"`
 	Lines     string `yaml:"lines"`
 	Highlight []int  `yaml:"highlight"`
-
-	// StartLine and EndLine are populated by Validate() from Lines; yaml:"-" keeps
-	// them out of strict YAML decoding so agents cannot set them directly.
-	StartLine int `yaml:"-"`
-	EndLine   int `yaml:"-"`
 }
 
-// Validate checks the file path, line range, and highlight bounds, populating
-// StartLine and EndLine on success.
+// Range parses Lines into 1-based inclusive start and end line numbers.
+func (r SnippetRef) Range() (start, end int, err error) {
+	return ParseLineRange(r.Lines)
+}
+
+// Validate checks the file path, line range, and highlight bounds.
 func (r *SnippetRef) Validate(blockType, fieldPrefix string) []ValidationError {
 	if r == nil {
 		return nil
 	}
-	// Clear derived bounds up front so failed re-validation never leaves stale line numbers.
-	r.StartLine = 0
-	r.EndLine = 0
-
-	start, end, errs := validateFileSlice(blockType, fieldPrefix, &r.File, r.Lines, r.Highlight)
-	if len(errs) == 0 {
-		r.StartLine = start
-		r.EndLine = end
-	}
-	return errs
+	return validateFileSlice(blockType, fieldPrefix, &r.File, r.Lines, r.Highlight)
 }
 
 const (
@@ -1327,25 +1284,10 @@ func (b *TransformBlock) Validate() []ValidationError {
 		errs = append(errs, b.Stages[i].validate(b.BlockType(), i+1)...)
 	}
 
-	if len(errs) > 0 {
-		for i := range b.Stages {
-			if b.Stages[i].Snippet != nil {
-				b.Stages[i].Snippet.StartLine = 0
-				b.Stages[i].Snippet.EndLine = 0
-			}
-		}
-	}
-
 	return errs
 }
 
 func (s *TransformStage) validate(blockType string, stageNum int) []ValidationError {
-	// Clear derived snippet bounds up front even if validation fails on another field.
-	if s.Snippet != nil {
-		s.Snippet.StartLine = 0
-		s.Snippet.EndLine = 0
-	}
-
 	title := strings.TrimSpace(s.Title)
 	stageLabel := indexedLabel(stageNum, title)
 	prefix := fmt.Sprintf("stage %s: ", stageLabel)
@@ -1413,11 +1355,6 @@ func (s *TransformStage) validate(blockType string, stageNum int) []ValidationEr
 			Message:   fmt.Sprintf("%scannot combine %s in one stage", prefix, strings.Join(kinds, " and ")),
 			Hint:      "use exactly one body kind per stage: rows, code, or snippet",
 		})
-	}
-
-	if len(errs) > 0 && s.Snippet != nil {
-		s.Snippet.StartLine = 0
-		s.Snippet.EndLine = 0
 	}
 
 	return errs
@@ -1541,14 +1478,6 @@ func (b *ScenarioBlock) Validate() []ValidationError {
 		}}
 	}
 
-	// Clear derived snippet bounds up front so failed re-validation never leaves stale line numbers.
-	for i := range b.Scenarios {
-		if b.Scenarios[i].Snippet != nil {
-			b.Scenarios[i].Snippet.StartLine = 0
-			b.Scenarios[i].Snippet.EndLine = 0
-		}
-	}
-
 	var errs []ValidationError
 
 	gaugeBoundsValid := false
@@ -1617,15 +1546,6 @@ func (b *ScenarioBlock) Validate() []ValidationError {
 			Message:   "columns is configured at block level but no scenario table inherits it",
 			Hint:      "add a scenario table omitting columns or remove top-level columns",
 		})
-	}
-
-	if len(errs) > 0 {
-		for i := range b.Scenarios {
-			if b.Scenarios[i].Snippet != nil {
-				b.Scenarios[i].Snippet.StartLine = 0
-				b.Scenarios[i].Snippet.EndLine = 0
-			}
-		}
 	}
 
 	return errs

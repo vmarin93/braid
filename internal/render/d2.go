@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/d2lang/d2/d2ast"
 	"github.com/d2lang/d2/d2layouts/d2dagrelayout"
@@ -25,10 +26,11 @@ import (
 )
 
 const (
-	defaultDiagramPad    int64   = 24
-	defaultDiagramLayout         = "dagre"
-	wideDiagramMinWidth  float64 = 1350
-	wideDiagramMinAspect float64 = 3.5
+	defaultDiagramPad     int64   = 24
+	defaultDiagramLayout          = "dagre"
+	defaultDiagramTimeout         = 30 * time.Second
+	wideDiagramMinWidth   float64 = 1350
+	wideDiagramMinAspect  float64 = 3.5
 
 	hintD2BuiltInShapes = "remove icon or shape: image and use built-in D2 shapes (e.g. cylinder, queue, person, cloud)"
 	hintD2SafeLinks     = "use http, https, mailto, #anchor, or a relative link"
@@ -158,6 +160,18 @@ func renderDiagram(
 	embedFontStyle bool,
 	ariaLabelOverride string,
 ) (template.HTML, []spec.ValidationError, error) {
+	return renderDiagramWithTimeout(ctx, block, diagramNum, fonts, embedFontStyle, ariaLabelOverride, defaultDiagramTimeout)
+}
+
+func renderDiagramWithTimeout(
+	ctx context.Context,
+	block *spec.DiagramBlock,
+	diagramNum int,
+	fonts *diagramFontRegistry,
+	embedFontStyle bool,
+	ariaLabelOverride string,
+	timeout time.Duration,
+) (template.HTML, []spec.ValidationError, error) {
 	if ctx == nil {
 		return "", nil, errors.New("render diagram: context is nil")
 	}
@@ -176,6 +190,9 @@ func renderDiagram(
 		}, nil
 	}
 
+	diagCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	// Pin styling, layout, scale, and non-animated compilation here so d2svg inherits
 	// them from diagram.Config and vars.d2-config cannot override them.
 	compileOpts := &d2lib.CompileOptions{
@@ -193,9 +210,15 @@ func renderDiagram(
 		// so each compile allocates a goroutine-safe ruler while sharing font atlases.
 	}
 
-	diagram, _, err := d2lib.Compile(ctx, builtinD2Prelude+block.Source, compileOpts)
+	diagram, _, err := d2lib.Compile(diagCtx, builtinD2Prelude+block.Source, compileOpts)
 	if err != nil {
-		if isContextError(ctx, err) {
+		if ctx.Err() != nil {
+			return "", nil, fmt.Errorf("compile d2 diagram: %w", err)
+		}
+		if errors.Is(diagCtx.Err(), context.DeadlineExceeded) {
+			return "", []spec.ValidationError{diagramTimeoutError(block, timeout)}, nil
+		}
+		if isContextError(diagCtx, err) {
 			return "", nil, fmt.Errorf("compile d2 diagram: %w", err)
 		}
 		return "", mapD2CompileErrors(block, err), nil
@@ -211,7 +234,7 @@ func renderDiagram(
 	// Compact diagrams shrink inline via max-inline-size: 100% and fit the zoom lightbox
 	// with Scale -1.0 + Center; ultra-wide ribbons keep 1:1 Scale in both views so text
 	// stays legible with horizontal scroll instead of crushing labels below readable size.
-	inlineSVG, dims, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "inline", 1.0, false, fonts)
+	inlineSVG, dims, valErrs, err := renderSVGVariant(ctx, diagCtx, timeout, block, diagram, diagramNum, "inline", 1.0, false, fonts)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
 	}
@@ -224,7 +247,7 @@ func renderDiagram(
 		zoomCenter = false
 	}
 
-	zoomSVG, _, valErrs, err := renderSVGVariant(ctx, block, diagram, diagramNum, "zoom", zoomScale, zoomCenter, fonts)
+	zoomSVG, _, valErrs, err := renderSVGVariant(ctx, diagCtx, timeout, block, diagram, diagramNum, "zoom", zoomScale, zoomCenter, fonts)
 	if err != nil || len(valErrs) > 0 {
 		return "", valErrs, err
 	}
@@ -270,7 +293,9 @@ func (d svgDimensions) isWideRibbon() bool {
 }
 
 func renderSVGVariant(
-	ctx context.Context,
+	parentCtx context.Context,
+	diagCtx context.Context,
+	timeout time.Duration,
 	block *spec.DiagramBlock,
 	diagram *d2target.Diagram,
 	diagramNum int,
@@ -291,9 +316,15 @@ func renderSVGVariant(
 		Center:      &center,
 	}
 
-	rawSVG, err := d2svg.RenderContext(ctx, diagram, renderOpts)
+	rawSVG, err := d2svg.RenderContext(diagCtx, diagram, renderOpts)
 	if err != nil {
-		if isContextError(ctx, err) {
+		if parentCtx.Err() != nil {
+			return "", svgDimensions{}, nil, fmt.Errorf("render d2 svg (%s): %w", variant, err)
+		}
+		if errors.Is(diagCtx.Err(), context.DeadlineExceeded) {
+			return "", svgDimensions{}, []spec.ValidationError{diagramTimeoutError(block, timeout)}, nil
+		}
+		if isContextError(diagCtx, err) {
 			return "", svgDimensions{}, nil, fmt.Errorf("render d2 svg (%s): %w", variant, err)
 		}
 		return "", svgDimensions{}, []spec.ValidationError{
@@ -334,6 +365,15 @@ func diagramAriaLabel(diagram *d2target.Diagram, diagramNum int) string {
 		}
 	}
 	return fmt.Sprintf("Diagram %d", diagramNum)
+}
+
+func diagramTimeoutError(block *spec.DiagramBlock, timeout time.Duration) spec.ValidationError {
+	return diagramValidationError(
+		block,
+		0,
+		fmt.Sprintf("d2 diagram compilation timed out after %s", timeout),
+		"simplify the diagram by reducing node or edge count",
+	)
 }
 
 func isContextError(ctx context.Context, err error) bool {
@@ -748,7 +788,8 @@ func extractDiagramHash(classAttr string) string {
 
 func isDisallowedSVGElement(local string) bool {
 	switch local {
-	case "script", "foreignobject", "image", "feimage", "iframe", "object", "embed", "link", "base":
+	case "script", "foreignobject", "image", "feimage", "iframe", "object", "embed", "link", "base",
+		"set", "animate", "animatemotion", "animatetransform":
 		return true
 	default:
 		return false

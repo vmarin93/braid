@@ -467,16 +467,12 @@ func TestRender_AccumulatesAllValidationErrorsInOnePass(t *testing.T) {
 						SourceLine: 20,
 						File:       "missing.go",
 						Lines:      "1-3",
-						StartLine:  1,
-						EndLine:    3,
 					},
 					&spec.SnippetBlock{
 						BlockIndex: 3,
 						SourceLine: 30,
 						File:       "small.go",
 						Lines:      "1-50",
-						StartLine:  1,
-						EndLine:    50,
 					},
 				},
 			},
@@ -565,9 +561,9 @@ func TestRender_RuntimeErrors(t *testing.T) {
 func TestEmbeddedStyleCSS_SafeAndOffline(t *testing.T) {
 	t.Parallel()
 
-	css := assets.StyleCSS
+	css := assets.AssembleCSS(assets.FeatureAll)
 	if strings.TrimSpace(css) == "" {
-		t.Fatal("embedded StyleCSS is empty")
+		t.Fatal("embedded full CSS is empty")
 	}
 
 	lower := strings.ToLower(css)
@@ -718,8 +714,6 @@ func TestRender_CompareBlockCountsAndNoCalloutFilter(t *testing.T) {
 							Title:     "Actual",
 							File:      "testdata/sample-src/invoice.go",
 							Lines:     "76-81",
-							StartLine: 76,
-							EndLine:   81,
 							Highlight: []int{80},
 						},
 						Why: "Integer basis points eliminate float drift.",
@@ -1308,10 +1302,8 @@ func TestRender_TransformSnippetCountsAndZeroJS(t *testing.T) {
 					{
 						Title: "Model",
 						Snippet: &spec.SnippetRef{
-							File:      "testdata/sample-src/invoice.go",
-							Lines:     "1-5",
-							StartLine: 1,
-							EndLine:   5,
+							File:  "testdata/sample-src/invoice.go",
+							Lines: "1-5",
 						},
 					},
 				},
@@ -1360,10 +1352,8 @@ func TestRender_MultipleScenariosUseDistinctRadioGroupsAndResolveSnippets(t *tes
 					{
 						Label: "B",
 						Snippet: &spec.SnippetRef{
-							File:      "testdata/sample-src/invoice.go",
-							Lines:     "1-5",
-							StartLine: 1,
-							EndLine:   5,
+							File:  "testdata/sample-src/invoice.go",
+							Lines: "1-5",
 						},
 					},
 				},

@@ -83,10 +83,6 @@ var (
 	}
 )
 
-// StyleCSS is the complete embedded zero-JS Guided Narrative stylesheet assembled
-// from all built-in CSS partials.
-var StyleCSS = AssembleCSS(FeatureAll)
-
 // AssembleCSS builds a deterministic minified stylesheet containing the core
 // layout/token foundation plus only the requested optional feature partials.
 func AssembleCSS(features StyleFeature) string {

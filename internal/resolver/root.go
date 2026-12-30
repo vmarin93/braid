@@ -21,6 +21,24 @@ var (
 	ErrInvalidPath = errors.New("invalid path")
 )
 
+// AbsolutePathError reports an absolute snippet path along with an optional
+// repository-relative path suggestion when the target lies inside root.
+type AbsolutePathError struct {
+	Path       string
+	Suggestion string
+}
+
+func (e *AbsolutePathError) Error() string {
+	if e.Suggestion != "" {
+		return fmt.Sprintf("%s: %q (try %q)", ErrAbsolutePath, e.Path, e.Suggestion)
+	}
+	return fmt.Sprintf("%s: %q", ErrAbsolutePath, e.Path)
+}
+
+func (e *AbsolutePathError) Unwrap() error {
+	return ErrAbsolutePath
+}
+
 // FindRoot walks upward from startDir looking for a .git marker (directory or file,
 // covering both standard clones and git worktrees/submodules).
 func FindRoot(startDir string) (string, error) {
@@ -198,10 +216,13 @@ func absolutePathError(absPath, absRoot, realRoot string) error {
 		}
 		rel, err := filepath.Rel(base, cleaned)
 		if err == nil && isContainedRel(rel) && !isGitInternal(rel) {
-			return fmt.Errorf("%w: %q (try %q)", ErrAbsolutePath, absPath, filepath.ToSlash(rel))
+			return &AbsolutePathError{
+				Path:       absPath,
+				Suggestion: filepath.ToSlash(rel),
+			}
 		}
 	}
-	return fmt.Errorf("%w: %q", ErrAbsolutePath, absPath)
+	return &AbsolutePathError{Path: absPath}
 }
 
 func isContainedRel(rel string) bool {

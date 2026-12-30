@@ -57,8 +57,6 @@ func TestRenderTransform_RowsInlineCodeAndSnippet(t *testing.T) {
 					File:      "internal/parse.go",
 					Lines:     "10-12",
 					Highlight: []int{11},
-					StartLine: 10,
-					EndLine:   12,
 				},
 			},
 		},
@@ -183,11 +181,11 @@ func TestRenderTransform_SnippetErrorsAccumulatedInOnePass(t *testing.T) {
 		Stages: []spec.TransformStage{
 			{
 				Title:   "First",
-				Snippet: &spec.SnippetRef{File: "missing.go", Lines: "1-5", StartLine: 1, EndLine: 5},
+				Snippet: &spec.SnippetRef{File: "missing.go", Lines: "1-5"},
 			},
 			{
 				Title:   "Second",
-				Snippet: &spec.SnippetRef{File: "short.go", Lines: "90-100", StartLine: 90, EndLine: 100},
+				Snippet: &spec.SnippetRef{File: "short.go", Lines: "90-100"},
 			},
 		},
 	}
@@ -238,7 +236,7 @@ func TestRenderTransform_MissingReaderAndDefensiveErrors(t *testing.T) {
 			SourceLine: 12,
 			Stages: []spec.TransformStage{
 				{Title: "Rows", Rows: []spec.TransformRow{{Label: "a"}}},
-				{Title: "Code", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1", StartLine: 1, EndLine: 1}},
+				{Title: "Code", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1"}},
 			},
 		}
 		_, valErrs, err := RenderTransform(block, nil)
@@ -256,7 +254,7 @@ func TestRenderTransform_MissingReaderAndDefensiveErrors(t *testing.T) {
 		reader := &fakeSnippetReader{errs: map[string]error{"a.go": boom}}
 		block := &spec.TransformBlock{
 			Stages: []spec.TransformStage{
-				{Title: "S1", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1", StartLine: 1, EndLine: 1}},
+				{Title: "S1", Snippet: &spec.SnippetRef{File: "a.go", Lines: "1"}},
 				{Title: "S2", Code: "ok"},
 			},
 		}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/vmarin93/braid/internal/fsutil"
 	"github.com/vmarin93/braid/internal/parser"
 	"github.com/vmarin93/braid/internal/render"
 	"github.com/vmarin93/braid/internal/resolver"
@@ -183,7 +184,7 @@ func runCompile(ctx context.Context, writeOutput bool, args []string, stdout, st
 	}
 
 	if writeOutput {
-		if writeErr := writeFileAtomic(outputPath, res.HTML); writeErr != nil {
+		if writeErr := fsutil.WriteFileAtomic(outputPath, res.HTML); writeErr != nil {
 			_, _ = fmt.Fprintf(stderr, "braid %s: %v\n", cmdName, writeErr)
 			return exitErr
 		}
@@ -410,11 +411,11 @@ func validateOutputPath(inputPath string, inInfo os.FileInfo, outputPath string)
 	if strings.ContainsRune(outputPath, '\x00') {
 		return fmt.Errorf("output path %q contains NUL byte", outputPath)
 	}
-	if isDirectoryTarget(outputPath) {
+	if fsutil.IsDirectoryPath(outputPath) {
 		return fmt.Errorf("output path %q is a directory, expected a file path", outputPath)
 	}
 
-	outInfo, outStatErr := os.Stat(outputPath)
+	outInfo, outStatErr := os.Lstat(outputPath)
 	if outStatErr != nil {
 		if errors.Is(outStatErr, os.ErrNotExist) {
 			return nil
@@ -422,6 +423,9 @@ func validateOutputPath(inputPath string, inInfo os.FileInfo, outputPath string)
 		return fmt.Errorf("stat output path %q: %w", outputPath, outStatErr)
 	}
 
+	if outInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("output path %q is a symlink; remove it or choose a regular file path", outputPath)
+	}
 	if outInfo.IsDir() {
 		return fmt.Errorf("output path %q is a directory, expected a file path", outputPath)
 	}
@@ -431,58 +435,6 @@ func validateOutputPath(inputPath string, inInfo os.FileInfo, outputPath string)
 	if !outInfo.Mode().IsRegular() {
 		return fmt.Errorf("output path %q is not a regular file (mode %s)", outputPath, outInfo.Mode())
 	}
-	return nil
-}
-
-func isDirectoryTarget(path string) bool {
-	if path == "." || path == ".." {
-		return true
-	}
-	for _, suffix := range []string{"/", `\`, "/.", "/..", `\.`, `\..`} {
-		if strings.HasSuffix(path, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	//nolint:gosec // G301: output directories mirror 0644 HTML artifacts (masked by process umask).
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create output directory %q: %w", dir, err)
-	}
-
-	tmp, err := os.CreateTemp(dir, ".braid-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp output file in %q: %w", dir, err)
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write output %q: %w", path, err)
-	}
-	// Make compiled HTML readable by local browsers and static servers (0644 instead of CreateTemp's 0600).
-	//nolint:gosec // G302: compiled HTML walkthroughs are intentionally world-readable output artifacts.
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("set permissions on output %q: %w", path, err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close output %q: %w", path, err)
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("rename output %q: %w", path, err)
-	}
-
-	cleanup = false
 	return nil
 }
 

@@ -774,7 +774,7 @@ func TestSnippetBlockValidate(t *testing.T) {
 		wantErrs  []spec.ValidationError
 	}{
 		{
-			name: "valid range trims file and populates StartLine and EndLine",
+			name: "valid range trims file and parses via Range",
 			block: spec.SnippetBlock{
 				Title:     "Per-line loop",
 				File:      "  testdata/sample-src/invoice.go  ",
@@ -802,12 +802,8 @@ func TestSnippetBlockValidate(t *testing.T) {
 				File:      " ",
 				Lines:     "",
 				Highlight: []int{0, -1, 0},
-				StartLine: 10,
-				EndLine:   20,
 			},
-			wantFile:  " ",
-			wantStart: 0,
-			wantEnd:   0,
+			wantFile: " ",
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "snippet",
@@ -837,15 +833,13 @@ func TestSnippetBlockValidate(t *testing.T) {
 			},
 		},
 		{
-			name: "missing file plus out-of-range and duplicate highlights leave bounds cleared",
+			name: "missing file plus out-of-range and duplicate highlights",
 			block: spec.SnippetBlock{
 				File:      "",
 				Lines:     "54-72",
 				Highlight: []int{53, 60, 60, 73},
 			},
-			wantFile:  "",
-			wantStart: 0,
-			wantEnd:   0,
+			wantFile: "",
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "snippet",
@@ -876,9 +870,7 @@ func TestSnippetBlockValidate(t *testing.T) {
 				Lines:     "80",
 				Highlight: []int{79},
 			},
-			wantFile:  "testdata/sample-src/invoice.go",
-			wantStart: 0,
-			wantEnd:   0,
+			wantFile: "testdata/sample-src/invoice.go",
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "snippet",
@@ -893,9 +885,7 @@ func TestSnippetBlockValidate(t *testing.T) {
 				File:  `internal\spec\blocks.go`,
 				Lines: "1-5",
 			},
-			wantFile:  `internal\spec\blocks.go`,
-			wantStart: 0,
-			wantEnd:   0,
+			wantFile: `internal\spec\blocks.go`,
 			wantErrs: []spec.ValidationError{
 				{
 					BlockType: "snippet",
@@ -915,31 +905,16 @@ func TestSnippetBlockValidate(t *testing.T) {
 			if b.File != tc.wantFile {
 				t.Errorf("SnippetBlock.File = %q, want %q", b.File, tc.wantFile)
 			}
-			if b.StartLine != tc.wantStart || b.EndLine != tc.wantEnd {
-				t.Errorf("SnippetBlock lines = (%d, %d), want (%d, %d)", b.StartLine, b.EndLine, tc.wantStart, tc.wantEnd)
+			if len(tc.wantErrs) == 0 {
+				gotStart, gotEnd, err := b.Range()
+				if err != nil {
+					t.Fatalf("SnippetBlock.Range() unexpected error: %v", err)
+				}
+				if gotStart != tc.wantStart || gotEnd != tc.wantEnd {
+					t.Errorf("SnippetBlock.Range() = (%d, %d), want (%d, %d)", gotStart, gotEnd, tc.wantStart, tc.wantEnd)
+				}
 			}
 		})
-	}
-}
-
-func TestSnippetBlockRevalidationClearsStaleBounds(t *testing.T) {
-	b := &spec.SnippetBlock{
-		File:  "testdata/sample-src/invoice.go",
-		Lines: "10-20",
-	}
-	if errs := b.Validate(); len(errs) != 0 {
-		t.Fatalf("first Validate() unexpected errors: %v", errs)
-	}
-	if b.StartLine != 10 || b.EndLine != 20 {
-		t.Fatalf("first Validate() bounds = (%d, %d), want (10, 20)", b.StartLine, b.EndLine)
-	}
-
-	b.Lines = "bad"
-	if errs := b.Validate(); len(errs) == 0 {
-		t.Fatal("second Validate() expected error, got nil")
-	}
-	if b.StartLine != 0 || b.EndLine != 0 {
-		t.Errorf("second Validate() left stale bounds (%d, %d), want (0, 0)", b.StartLine, b.EndLine)
 	}
 }
 
@@ -1119,11 +1094,17 @@ func TestCompareBlockValidate(t *testing.T) {
 			if diff := cmp.Diff(tc.wantErrs, b.Validate()); diff != "" {
 				t.Errorf("CompareBlock.Validate() mismatch (-want +got):\n%s", diff)
 			}
-			if b.Before.StartLine != tc.wantBeforeStart || b.Before.EndLine != tc.wantBeforeEnd {
-				t.Errorf("Before bounds = (%d, %d), want (%d, %d)", b.Before.StartLine, b.Before.EndLine, tc.wantBeforeStart, tc.wantBeforeEnd)
+			if tc.wantBeforeStart > 0 {
+				gotStart, gotEnd, err := b.Before.Range()
+				if err != nil || gotStart != tc.wantBeforeStart || gotEnd != tc.wantBeforeEnd {
+					t.Errorf("Before.Range() = (%d, %d, %v), want (%d, %d, nil)", gotStart, gotEnd, err, tc.wantBeforeStart, tc.wantBeforeEnd)
+				}
 			}
-			if b.After.StartLine != tc.wantAfterStart || b.After.EndLine != tc.wantAfterEnd {
-				t.Errorf("After bounds = (%d, %d), want (%d, %d)", b.After.StartLine, b.After.EndLine, tc.wantAfterStart, tc.wantAfterEnd)
+			if tc.wantAfterStart > 0 {
+				gotStart, gotEnd, err := b.After.Range()
+				if err != nil || gotStart != tc.wantAfterStart || gotEnd != tc.wantAfterEnd {
+					t.Errorf("After.Range() = (%d, %d, %v), want (%d, %d, nil)", gotStart, gotEnd, err, tc.wantAfterStart, tc.wantAfterEnd)
+				}
 			}
 			if b.Before.Lang != tc.wantBeforeLang {
 				t.Errorf("Before.Lang = %q, want %q", b.Before.Lang, tc.wantBeforeLang)
@@ -1132,27 +1113,6 @@ func TestCompareBlockValidate(t *testing.T) {
 				t.Errorf("After.File = %q, want %q", b.After.File, tc.wantAfterFile)
 			}
 		})
-	}
-}
-
-func TestCompareBlockRevalidationClearsStaleBounds(t *testing.T) {
-	b := &spec.CompareBlock{
-		Before: spec.CompareSide{Title: "Naive", Code: "x := 1"},
-		After:  spec.CompareSide{Title: "Actual", File: "a.go", Lines: "10-20"},
-	}
-	if errs := b.Validate(); len(errs) != 0 {
-		t.Fatalf("first Validate() unexpected errors: %v", errs)
-	}
-	if b.After.StartLine != 10 || b.After.EndLine != 20 {
-		t.Fatalf("first Validate() bounds = (%d, %d), want (10, 20)", b.After.StartLine, b.After.EndLine)
-	}
-
-	b.After.Lines = "bad"
-	if errs := b.Validate(); len(errs) == 0 {
-		t.Fatal("second Validate() expected error, got nil")
-	}
-	if b.After.StartLine != 0 || b.After.EndLine != 0 {
-		t.Errorf("second Validate() left stale bounds (%d, %d), want (0, 0)", b.After.StartLine, b.After.EndLine)
 	}
 }
 
@@ -1542,8 +1502,9 @@ func TestTransformBlockValidate(t *testing.T) {
 					t.Errorf("stage 2 lang = %q, want %q", b.Stages[1].Lang, "json")
 				}
 				snip := b.Stages[2].Snippet
-				if snip.File != "internal/invoice.go" || snip.StartLine != 10 || snip.EndLine != 20 {
-					t.Errorf("snippet = %+v, want file internal/invoice.go lines 10-20", snip)
+				start, end, err := snip.Range()
+				if err != nil || snip.File != "internal/invoice.go" || start != 10 || end != 20 {
+					t.Errorf("snippet = %+v range=(%d,%d,%v), want file internal/invoice.go lines 10-20", snip, start, end, err)
 				}
 			},
 		},
@@ -1622,10 +1583,8 @@ func TestTransformBlockValidate(t *testing.T) {
 						Rows:  []spec.TransformRow{{Label: "x"}},
 						Code:  "x = 1",
 						Snippet: &spec.SnippetRef{
-							File:      "a.go",
-							Lines:     "1-2",
-							StartLine: 1,
-							EndLine:   2,
+							File:  "a.go",
+							Lines: "1-2",
 						},
 					},
 					{
@@ -1642,8 +1601,6 @@ func TestTransformBlockValidate(t *testing.T) {
 							File:      `dir\file.go`,
 							Lines:     "10-5",
 							Highlight: []int{0},
-							StartLine: 99,
-							EndLine:   100,
 						},
 					},
 				},
@@ -1695,18 +1652,9 @@ func TestTransformBlockValidate(t *testing.T) {
 					Hint:      "use 1-based line numbers inside the snippet range",
 				},
 			},
-			checkPost: func(t *testing.T, b *spec.TransformBlock) {
-				t.Helper()
-				if b.Stages[1].Snippet.StartLine != 0 || b.Stages[1].Snippet.EndLine != 0 {
-					t.Errorf("stage 2 stale snippet bounds not cleared: %+v", b.Stages[1].Snippet)
-				}
-				if b.Stages[3].Snippet.StartLine != 0 || b.Stages[3].Snippet.EndLine != 0 {
-					t.Errorf("stage 4 stale snippet bounds not cleared: %+v", b.Stages[3].Snippet)
-				}
-			},
 		},
 		{
-			name: "valid snippet clears derived bounds when title, lang, or block stage count fails",
+			name: "valid snippet still reports title, lang, and block stage count errors",
 			block: spec.TransformBlock{
 				Stages: []spec.TransformStage{
 					{
@@ -1735,12 +1683,6 @@ func TestTransformBlockValidate(t *testing.T) {
 					Message:   "stage #1: lang is only supported with inline code",
 					Hint:      "remove lang or set inline code on this stage",
 				},
-			},
-			checkPost: func(t *testing.T, b *spec.TransformBlock) {
-				t.Helper()
-				if b.Stages[0].Snippet.StartLine != 0 || b.Stages[0].Snippet.EndLine != 0 {
-					t.Errorf("snippet bounds populated despite stage/block error: %+v", b.Stages[0].Snippet)
-				}
 			},
 		},
 		{
@@ -1875,8 +1817,9 @@ func TestScenarioBlockValidate(t *testing.T) {
 					t.Errorf("scenario 2 chart Type = %q, want %q", b.Scenarios[1].Chart.Type, spec.ChartTypeStackedBar)
 				}
 				snip := b.Scenarios[1].Snippet
-				if snip.File != "internal/limiter.go" || snip.StartLine != 12 || snip.EndLine != 24 {
-					t.Errorf("scenario 2 snippet = %+v, want file internal/limiter.go lines 12-24", snip)
+				start, end, err := snip.Range()
+				if err != nil || snip.File != "internal/limiter.go" || start != 12 || end != 24 {
+					t.Errorf("scenario 2 snippet = %+v range=(%d,%d,%v), want file internal/limiter.go lines 12-24", snip, start, end, err)
 				}
 			},
 		},
@@ -1966,7 +1909,7 @@ func TestScenarioBlockValidate(t *testing.T) {
 						Chart:    &spec.ChartBlock{Type: "pie"},
 						Table:    &spec.ScenarioTable{Rows: [][]string{{"a", "b"}}},
 						Code:     "x := 1",
-						Snippet:  &spec.SnippetRef{File: "a.go", Lines: "1-2", StartLine: 1, EndLine: 2},
+						Snippet:  &spec.SnippetRef{File: "a.go", Lines: "1-2"},
 					},
 					{
 						Label: "Empty Content",
@@ -2046,12 +1989,6 @@ func TestScenarioBlockValidate(t *testing.T) {
 					Hint:      "add at least one of body, gauge, readouts, chart, table, code, or snippet",
 				},
 			},
-			checkPost: func(t *testing.T, b *spec.ScenarioBlock) {
-				t.Helper()
-				if b.Scenarios[0].Snippet.StartLine != 0 || b.Scenarios[0].Snippet.EndLine != 0 {
-					t.Errorf("stale snippet bounds not cleared: %+v", b.Scenarios[0].Snippet)
-				}
-			},
 		},
 		{
 			name: "gauge out of bounds and missing top-level bounds plus table missing columns",
@@ -2112,12 +2049,6 @@ func TestScenarioBlockValidate(t *testing.T) {
 					Message:   "scenario #2 (Snippet + Lang): lang is only supported with inline code",
 					Hint:      "remove lang (syntax highlighting is inferred from the snippet file path)",
 				},
-			},
-			checkPost: func(t *testing.T, b *spec.ScenarioBlock) {
-				t.Helper()
-				if b.Scenarios[1].Snippet.StartLine != 0 || b.Scenarios[1].Snippet.EndLine != 0 {
-					t.Errorf("snippet bounds populated despite error: %+v", b.Scenarios[1].Snippet)
-				}
 			},
 		},
 		{

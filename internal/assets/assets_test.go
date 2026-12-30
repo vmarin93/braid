@@ -149,15 +149,15 @@ func TestAssembleCSS_SafeOfflineAndModular(t *testing.T) {
 		}
 	}
 
-	all := assets.StyleCSS
+	all := assets.AssembleCSS(assets.FeatureAll)
 	if len(all) <= len(coreOnly) {
-		t.Fatalf("StyleCSS (%d bytes) should be larger than core-only (%d bytes)", len(all), len(coreOnly))
+		t.Fatalf("AssembleCSS(FeatureAll) (%d bytes) should be larger than core-only (%d bytes)", len(all), len(coreOnly))
 	}
 
 	lower := strings.ToLower(all)
 	for _, forbidden := range []string{"</style", "<script", "@import", "url(", "image-set("} {
 		if strings.Contains(lower, forbidden) {
-			t.Errorf("assembled StyleCSS contains disallowed sequence %q", forbidden)
+			t.Errorf("assembled full CSS contains disallowed sequence %q", forbidden)
 		}
 	}
 }

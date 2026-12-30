@@ -48,8 +48,6 @@ func TestRenderCompareMixedInlineAndSnippet(t *testing.T) {
 			Subtitle:  "Pure, injectable, signal-aware",
 			File:      "cmd/braid/main.go",
 			Lines:     "30-32",
-			StartLine: 30,
-			EndLine:   32,
 			Highlight: []int{31, 32},
 		},
 		Why: "Keeping `main()` thin lets tests call `run()` in-process.",
@@ -165,18 +163,14 @@ func TestRenderCompareCollectsBothSideValidationErrors(t *testing.T) {
 		BlockIndex: 3,
 		SourceLine: 40,
 		Before: spec.CompareSide{
-			Title:     "Before",
-			File:      "missing.go",
-			Lines:     "1-5",
-			StartLine: 1,
-			EndLine:   5,
+			Title: "Before",
+			File:  "missing.go",
+			Lines: "1-5",
 		},
 		After: spec.CompareSide{
-			Title:     "After",
-			File:      "short.go",
-			Lines:     "50-60",
-			StartLine: 50,
-			EndLine:   60,
+			Title: "After",
+			File:  "short.go",
+			Lines: "50-60",
 		},
 	}
 
@@ -225,7 +219,7 @@ func TestRenderCompareNilReaderAndRuntimeErrors(t *testing.T) {
 			BlockIndex: 1,
 			SourceLine: 10,
 			Before:     spec.CompareSide{Title: "Naive", Code: "x := 1"},
-			After:      spec.CompareSide{Title: "Actual", File: "a.go", Lines: "1-2", StartLine: 1, EndLine: 2},
+			After:      spec.CompareSide{Title: "Actual", File: "a.go", Lines: "1-2"},
 		}
 		_, valErrs, err := RenderCompare(block, nil)
 		if err != nil {
@@ -250,7 +244,7 @@ func TestRenderCompareNilReaderAndRuntimeErrors(t *testing.T) {
 			errs: map[string]error{"a.go": ioErr},
 		}
 		block := &spec.CompareBlock{
-			Before: spec.CompareSide{Title: "Naive", File: "a.go", Lines: "1-2", StartLine: 1, EndLine: 2},
+			Before: spec.CompareSide{Title: "Naive", File: "a.go", Lines: "1-2"},
 			After:  spec.CompareSide{Title: "Actual", Code: "x := 2"},
 		}
 		_, _, err := RenderCompare(block, reader)

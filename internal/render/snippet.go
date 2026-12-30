@@ -125,7 +125,19 @@ func resolveAndHighlightSnippet(
 	ref spec.SnippetRef,
 	reader SnippetReader,
 ) (resolvedSnippet, *spec.ValidationError, error) {
-	slice, err := reader.ReadSlice(ref.File, ref.StartLine, ref.EndLine)
+	reqStart, reqEnd, rangeErr := ref.Range()
+	if rangeErr != nil {
+		//nolint:nilerr // Author-fixable line range syntax errors are collected as ValidationErrors, not runtime errors.
+		return resolvedSnippet{}, &spec.ValidationError{
+			BlockIndex: meta.BlockIndex,
+			BlockType:  blockType,
+			Line:       meta.SourceLine,
+			Message:    msgPrefix + rangeErr.Error(),
+			Hint:       `use a 1-based line or ascending range like "42" or "42-78"`,
+		}, nil
+	}
+
+	slice, err := reader.ReadSlice(ref.File, reqStart, reqEnd)
 	if err != nil {
 		if valErr, ok := mapSliceReadError(meta, blockType, ref.File, msgPrefix, err); ok {
 			return resolvedSnippet{}, &valErr, nil
@@ -139,11 +151,11 @@ func resolveAndHighlightSnippet(
 	}
 	startLine := slice.StartLine
 	if startLine == 0 {
-		startLine = ref.StartLine
+		startLine = reqStart
 	}
 	endLine := slice.EndLine
 	if endLine == 0 {
-		endLine = ref.EndLine
+		endLine = reqEnd
 	}
 	filename := slice.Filename
 	if filename == "" {
@@ -179,14 +191,7 @@ func RenderSnippet(block *spec.SnippetBlock, reader SnippetReader) (template.HTM
 		return "", []spec.ValidationError{missingRootError(block.BlockMeta, block.BlockType())}, nil
 	}
 
-	ref := spec.SnippetRef{
-		File:      block.File,
-		Lines:     block.Lines,
-		Highlight: block.Highlight,
-		StartLine: block.StartLine,
-		EndLine:   block.EndLine,
-	}
-	resolved, valErr, err := resolveAndHighlightSnippet(block.BlockMeta, block.BlockType(), "", "snippet", block.Title, ref, reader)
+	resolved, valErr, err := resolveAndHighlightSnippet(block.BlockMeta, block.BlockType(), "", "snippet", block.Title, block.SnippetRef, reader)
 	if err != nil {
 		return "", nil, err
 	}
@@ -290,11 +295,13 @@ func mapSliceReadError(meta spec.BlockMeta, blockType, file, msgPrefix string, e
 		}
 		return valErr, true
 	case errors.Is(err, resolver.ErrAbsolutePath):
-		msg := err.Error()
 		hint := "use a path relative to the repository root instead of an absolute path"
-		if base, suggestion, ok := strings.Cut(msg, " (try "); ok && strings.HasSuffix(suggestion, ")") {
-			msg = base
-			hint = "try " + strings.TrimSuffix(suggestion, ")")
+		msg := err.Error()
+		if absErr, ok := errors.AsType[*resolver.AbsolutePathError](err); ok {
+			msg = fmt.Sprintf("%s: %q", resolver.ErrAbsolutePath, absErr.Path)
+			if absErr.Suggestion != "" {
+				hint = fmt.Sprintf("try %q", absErr.Suggestion)
+			}
 		}
 		valErr.Message = msgPrefix + msg
 		valErr.Hint = hint

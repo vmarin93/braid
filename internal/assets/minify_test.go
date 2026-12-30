@@ -81,19 +81,20 @@ func TestMinifyCSS(t *testing.T) {
 func TestEmbeddedCSS_MinifiedAndSharedPrimitivesInCore(t *testing.T) {
 	t.Parallel()
 
-	if strings.Contains(StyleCSS, "/*") {
-		t.Errorf("minified StyleCSS still contains comment start")
+	fullCSS := AssembleCSS(FeatureAll)
+	if strings.Contains(fullCSS, "/*") {
+		t.Errorf("minified fullCSS still contains comment start")
 	}
-	if strings.Contains(StyleCSS, "\n") {
-		t.Errorf("minified StyleCSS should be single-line without newlines")
+	if strings.Contains(fullCSS, "\n") {
+		t.Errorf("minified fullCSS should be single-line without newlines")
 	}
 
 	rawTotal := len(coreCSS) + len(proseCSS) + len(cardsCSS) + len(stepsCSS) +
 		len(calloutCSS) + len(chartCSS) + len(snippetCSS) + len(compareCSS) +
 		len(accordionCSS) + len(schemaCSS) + len(transformCSS) + len(scenarioCSS) +
 		len(diagramCSS) + len(syntaxCSS)
-	if len(StyleCSS) >= rawTotal {
-		t.Errorf("minified StyleCSS (%d B) should be smaller than raw partials (%d B)", len(StyleCSS), rawTotal)
+	if len(fullCSS) >= rawTotal {
+		t.Errorf("minified fullCSS (%d B) should be smaller than raw partials (%d B)", len(fullCSS), rawTotal)
 	}
 
 	// Shared primitives must be available in core so cards/steps/compare/transform/scenario work without FeatureProse.
@@ -113,8 +114,8 @@ func TestEmbeddedCSS_MinifiedAndSharedPrimitivesInCore(t *testing.T) {
 		"calc(92dvh - 6rem)",
 		"calc(var(--radius-md) - 1px)",
 	} {
-		if !strings.Contains(StyleCSS, want) {
-			t.Errorf("minified StyleCSS corrupted calc() expression %q", want)
+		if !strings.Contains(fullCSS, want) {
+			t.Errorf("minified fullCSS corrupted calc() expression %q", want)
 		}
 	}
 }

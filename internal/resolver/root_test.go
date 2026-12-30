@@ -480,11 +480,31 @@ func TestSafeJoin(t *testing.T) {
 				if !errors.Is(joinErr, resolver.ErrAbsolutePath) {
 					t.Fatalf("SafeJoin(%q, %q) error = %v, want ErrAbsolutePath", root, absGit, joinErr)
 				}
+				var absErr *resolver.AbsolutePathError
+				if !errors.As(joinErr, &absErr) {
+					t.Fatalf("SafeJoin(%q, %q) error = %T, want *resolver.AbsolutePathError", root, absGit, joinErr)
+				}
+				if absErr.Suggestion != "" {
+					t.Errorf("absErr.Suggestion = %q, want empty for .git path", absErr.Suggestion)
+				}
 				if strings.Contains(joinErr.Error(), "try ") {
 					t.Errorf("error %q must not suggest relative hint for .git path", joinErr.Error())
 				}
 			})
 		}
+
+		t.Run("absolute path inside root returns typed AbsolutePathError with suggestion", func(t *testing.T) {
+			t.Parallel()
+			absInside := filepath.Join(root, "internal", "main.go")
+			_, joinErr := resolver.SafeJoin(root, absInside)
+			var absErr *resolver.AbsolutePathError
+			if !errors.As(joinErr, &absErr) {
+				t.Fatalf("SafeJoin(%q, %q) error = %T, want *resolver.AbsolutePathError", root, absInside, joinErr)
+			}
+			if absErr.Path != absInside || absErr.Suggestion != "internal/main.go" {
+				t.Errorf("AbsolutePathError = %+v, want Path=%q Suggestion=%q", absErr, absInside, "internal/main.go")
+			}
+		})
 	})
 
 	t.Run("rejects invalid root", func(t *testing.T) {

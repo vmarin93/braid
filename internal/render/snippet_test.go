@@ -71,8 +71,6 @@ func TestRenderSnippetDefaultCollapsedWithHighlights(t *testing.T) {
 		Title:      "Per-line discount-before-tax loop",
 		File:       "testdata/sample-src/invoice.go",
 		Lines:      "54-58",
-		StartLine:  54,
-		EndLine:    58,
 		Highlight:  []int{58, 55, 56},
 	}
 
@@ -153,8 +151,6 @@ func TestRenderSnippetOpenSingleLine(t *testing.T) {
 		Title:      "Half-up rounding formula",
 		File:       "src/math.go",
 		Lines:      "80",
-		StartLine:  80,
-		EndLine:    80,
 		Highlight:  []int{80},
 		Open:       true,
 	}
@@ -211,8 +207,6 @@ func TestRenderSnippetUntitledAndFallbackLexerEscaping(t *testing.T) {
 		SourceLine: 5,
 		File:       `notes/quirk"<b>.unknownext`,
 		Lines:      "10-11",
-		StartLine:  10,
-		EndLine:    11,
 		Highlight:  []int{10},
 	}
 
@@ -264,11 +258,9 @@ func TestRenderSnippetEscapesTitle(t *testing.T) {
 	}
 
 	block := &spec.SnippetBlock{
-		Title:     `<img src=x onerror="alert(1)">`,
-		File:      "main.go",
-		Lines:     "1",
-		StartLine: 1,
-		EndLine:   1,
+		Title: `<img src=x onerror="alert(1)">`,
+		File:  "main.go",
+		Lines: "1",
 	}
 
 	gotHTML, valErrs, err := RenderSnippet(block, reader)
@@ -296,8 +288,6 @@ func TestRenderSnippetNilReaderReturnsValidationError(t *testing.T) {
 		SourceLine: 30,
 		File:       "main.go",
 		Lines:      "1-5",
-		StartLine:  1,
-		EndLine:    5,
 	}
 
 	gotHTML, valErrs, err := RenderSnippet(block, nil)
@@ -365,8 +355,6 @@ func TestRenderSnippetPreservesBlankLinesAndBareCR(t *testing.T) {
 		block := &spec.SnippetBlock{
 			File:      "blank.txt",
 			Lines:     "1",
-			StartLine: 1,
-			EndLine:   1,
 			Highlight: []int{1},
 		}
 
@@ -401,8 +389,6 @@ func TestRenderSnippetPreservesBlankLinesAndBareCR(t *testing.T) {
 		block := &spec.SnippetBlock{
 			File:      "trailing.go",
 			Lines:     "10-12",
-			StartLine: 10,
-			EndLine:   12,
 			Highlight: []int{12},
 		}
 
@@ -443,8 +429,6 @@ func TestRenderSnippetPreservesBlankLinesAndBareCR(t *testing.T) {
 		block := &spec.SnippetBlock{
 			File:      "cr.go",
 			Lines:     "1-2",
-			StartLine: 1,
-			EndLine:   2,
 			Highlight: []int{2},
 		}
 
@@ -487,13 +471,13 @@ func TestRenderSnippetMapsAuthorFixableErrorsToValidationErrors(t *testing.T) {
 		},
 		{
 			name:        "absolute path",
-			readErr:     fmt.Errorf("%w: %q", resolver.ErrAbsolutePath, "/etc/passwd"),
+			readErr:     &resolver.AbsolutePathError{Path: "/etc/passwd"},
 			wantMessage: `snippet path must be relative to repository root: "/etc/passwd"`,
 			wantHint:    "use a path relative to the repository root instead of an absolute path",
 		},
 		{
 			name:        "absolute path inside root surfaces relative try hint without duplication",
-			readErr:     fmt.Errorf("%w: %q (try %q)", resolver.ErrAbsolutePath, "/repo/src/unix.go", "src/unix.go"),
+			readErr:     &resolver.AbsolutePathError{Path: "/repo/src/unix.go", Suggestion: "src/unix.go"},
 			wantMessage: `snippet path must be relative to repository root: "/repo/src/unix.go"`,
 			wantHint:    `try "src/unix.go"`,
 		},
@@ -563,8 +547,6 @@ func TestRenderSnippetMapsAuthorFixableErrorsToValidationErrors(t *testing.T) {
 				SourceLine: 42,
 				File:       file,
 				Lines:      "1-10",
-				StartLine:  1,
-				EndLine:    10,
 			}
 
 			gotHTML, valErrs, err := RenderSnippet(block, reader)
@@ -616,8 +598,6 @@ func TestRenderSnippetRuntimeErrors(t *testing.T) {
 			SourceLine: 10,
 			File:       "secret.go",
 			Lines:      "1-5",
-			StartLine:  1,
-			EndLine:    5,
 		}
 
 		gotHTML, valErrs, err := RenderSnippet(block, reader)

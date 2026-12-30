@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/net/html"
@@ -658,6 +659,31 @@ func TestRenderDiagramRuntimeErrors(t *testing.T) {
 			t.Fatal("expected error for diagramNum=0")
 		}
 	})
+
+	t.Run("per-diagram timeout becomes validation error while parent stays alive", func(t *testing.T) {
+		t.Parallel()
+		block := &spec.DiagramBlock{
+			BlockIndex: 2,
+			SourceLine: 15,
+			Source:     "a -> b",
+		}
+		gotHTML, valErrs, err := renderDiagramWithTimeout(t.Context(), block, 1, newDiagramFontRegistry(), true, "", time.Nanosecond)
+		if err != nil {
+			t.Fatalf("renderDiagramWithTimeout() unexpected runtime error: %v", err)
+		}
+		if gotHTML != "" {
+			t.Errorf("renderDiagramWithTimeout() HTML = %q, want empty", gotHTML)
+		}
+		if len(valErrs) != 1 {
+			t.Fatalf("valErrs len = %d, want 1: %v", len(valErrs), valErrs)
+		}
+		if !strings.Contains(valErrs[0].Message, "timed out") {
+			t.Errorf("valErrs[0].Message = %q, want substring %q", valErrs[0].Message, "timed out")
+		}
+		if valErrs[0].BlockIndex != 2 || valErrs[0].Line != 15 {
+			t.Errorf("valErrs[0] metadata = (block=%d, line=%d), want (2, 15)", valErrs[0].BlockIndex, valErrs[0].Line)
+		}
+	})
 }
 
 func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
@@ -700,6 +726,10 @@ func TestSanitizeAndScopeSVGDirectEdgeCases(t *testing.T) {
 		svg  string
 	}{
 		{name: "script tag", svg: `<svg><script>alert(1)</script></svg>`},
+		{name: "set animation element", svg: `<svg><a><set attributeName="href" to="javascript:alert(1)"/></a></svg>`},
+		{name: "animate element", svg: `<svg><a><animate attributeName="href" values="javascript:alert(1)"/></a></svg>`},
+		{name: "animateMotion element", svg: `<svg><rect><animateMotion path="M0,0 L10,10"/></rect></svg>`},
+		{name: "animateTransform element", svg: `<svg><rect><animateTransform attributeName="transform" type="rotate" from="0" to="360"/></rect></svg>`},
 		{name: "inline onload", svg: `<svg onload="alert(1)"><rect/></svg>`},
 		{name: "foreignObject", svg: `<svg><foreignObject><div>hi</div></foreignObject></svg>`},
 		{name: "image element", svg: `<svg><image href="https://example.com/a.png"/></svg>`},

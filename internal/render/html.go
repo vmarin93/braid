@@ -350,145 +350,97 @@ func (s *renderState) renderSection(nodes []spec.Node, filterGroup string) (rend
 	}, nil
 }
 
+type nodeRenderOutcome struct {
+	frag         template.HTML
+	blockErrs    []spec.ValidationError
+	feature      assets.StyleFeature
+	calloutSev   spec.CalloutSeverity
+	blockCount   int
+	snippetCount int
+	diagramCount int
+	collectIDs   bool
+}
+
 func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSeverity, error) {
 	var (
-		frag       template.HTML
-		calloutSev spec.CalloutSeverity
-		err        error
+		out nodeRenderOutcome
+		err error
 	)
 
 	switch b := node.(type) {
 	case nil:
 		return "", "", errors.New("render document: node is nil")
 	case *spec.MarkdownBlock:
-		frag, err = RenderMarkdown(b)
+		out.frag, err = RenderMarkdown(b)
 	case *spec.DiagramBlock:
 		s.diagramNum++
-		var blockErrs []spec.ValidationError
-		frag, blockErrs, err = renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false, "")
-		if err == nil {
-			for _, e := range blockErrs {
-				s.valErrs.Add(e)
-			}
-			if len(blockErrs) == 0 {
-				s.blockCount++
-				s.diagramCount++
-				s.usedFeatures |= assets.FeatureDiagram
-				collectElementIDs(string(frag), s.emittedIDs)
-			}
-		}
+		out.frag, out.blockErrs, err = renderDiagram(s.ctx, b, s.diagramNum, s.diagramFonts, false, "")
+		out.feature = assets.FeatureDiagram
+		out.blockCount = 1
+		out.diagramCount = 1
+		out.collectIDs = true
 	case *spec.ChartBlock:
-		frag, err = RenderChart(b)
-		if err == nil {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureChart
-		}
+		out.frag, err = RenderChart(b)
+		out.feature = assets.FeatureChart
+		out.blockCount = 1
 	case *spec.CardsBlock:
-		frag, err = RenderCards(b)
-		if err == nil {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureCards
-		}
+		out.frag, err = RenderCards(b)
+		out.feature = assets.FeatureCards
+		out.blockCount = 1
 	case *spec.StepsBlock:
-		frag, err = RenderSteps(b)
-		if err == nil {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureSteps
-		}
+		out.frag, err = RenderSteps(b)
+		out.feature = assets.FeatureSteps
+		out.blockCount = 1
 	case *spec.CalloutBlock:
-		frag, err = RenderCallout(b)
-		if err == nil {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureCallout
-			calloutSev = b.Severity
-		}
+		out.frag, err = RenderCallout(b)
+		out.feature = assets.FeatureCallout
+		out.calloutSev = b.Severity
+		out.blockCount = 1
 	case *spec.SnippetBlock:
-		var blockErrs []spec.ValidationError
-		frag, blockErrs, err = RenderSnippet(b, s.reader)
-		if err == nil {
-			for _, e := range blockErrs {
-				s.valErrs.Add(e)
-			}
-			if len(blockErrs) == 0 {
-				s.blockCount++
-				s.snippetCount++
-				s.usedFeatures |= assets.FeatureSnippet
-			}
-		}
+		out.frag, out.blockErrs, err = RenderSnippet(b, s.reader)
+		out.feature = assets.FeatureSnippet
+		out.blockCount = 1
+		out.snippetCount = 1
 	case *spec.CompareBlock:
-		var blockErrs []spec.ValidationError
-		frag, blockErrs, err = RenderCompare(b, s.reader)
-		if err == nil {
-			for _, e := range blockErrs {
-				s.valErrs.Add(e)
-			}
-			if len(blockErrs) == 0 {
-				s.blockCount++
-				s.usedFeatures |= assets.FeatureCompare
-				if b.Before.IsFileBacked() {
-					s.snippetCount++
-				}
-				if b.After.IsFileBacked() {
-					s.snippetCount++
-				}
-			}
+		out.frag, out.blockErrs, err = RenderCompare(b, s.reader)
+		out.feature = assets.FeatureCompare
+		out.blockCount = 1
+		if b.Before.IsFileBacked() {
+			out.snippetCount++
+		}
+		if b.After.IsFileBacked() {
+			out.snippetCount++
 		}
 	case *spec.AccordionBlock:
-		frag, err = RenderAccordion(b)
-		if err == nil {
-			s.blockCount++
-			s.usedFeatures |= assets.FeatureAccordion
-		}
+		out.frag, err = RenderAccordion(b)
+		out.feature = assets.FeatureAccordion
+		out.blockCount = 1
 	case *spec.SchemaBlock:
 		var hasERD bool
-		var blockErrs []spec.ValidationError
-		frag, hasERD, blockErrs, err = renderSchema(s.ctx, b, &s.diagramNum, s.diagramFonts, false)
-		if err == nil {
-			for _, e := range blockErrs {
-				s.valErrs.Add(e)
-			}
-			if len(blockErrs) == 0 {
-				s.blockCount++
-				s.usedFeatures |= assets.FeatureSchema
-				if hasERD {
-					s.diagramCount++
-					collectElementIDs(string(frag), s.emittedIDs)
-				}
-			}
+		out.frag, hasERD, out.blockErrs, err = renderSchema(s.ctx, b, &s.diagramNum, s.diagramFonts, false)
+		out.feature = assets.FeatureSchema
+		out.blockCount = 1
+		if hasERD {
+			out.diagramCount = 1
+			out.collectIDs = true
 		}
 	case *spec.TransformBlock:
-		var blockErrs []spec.ValidationError
-		frag, blockErrs, err = RenderTransform(b, s.reader)
-		if err == nil {
-			for _, e := range blockErrs {
-				s.valErrs.Add(e)
-			}
-			if len(blockErrs) == 0 {
-				s.blockCount++
-				s.usedFeatures |= assets.FeatureTransform
-				for _, st := range b.Stages {
-					if st.IsSnippetBacked() {
-						s.snippetCount++
-					}
-				}
+		out.frag, out.blockErrs, err = RenderTransform(b, s.reader)
+		out.feature = assets.FeatureTransform
+		out.blockCount = 1
+		for _, st := range b.Stages {
+			if st.IsSnippetBacked() {
+				out.snippetCount++
 			}
 		}
 	case *spec.ScenarioBlock:
 		s.scenarioNum++
-		var blockErrs []spec.ValidationError
-		frag, blockErrs, err = RenderScenario(b, s.scenarioNum, s.reader)
-		if err == nil {
-			for _, e := range blockErrs {
-				s.valErrs.Add(e)
-			}
-			if len(blockErrs) == 0 {
-				s.blockCount++
-				s.usedFeatures |= assets.FeatureScenario
-				for _, sc := range b.Scenarios {
-					if sc.IsSnippetBacked() {
-						s.snippetCount++
-					}
-				}
+		out.frag, out.blockErrs, err = RenderScenario(b, s.scenarioNum, s.reader)
+		out.feature = assets.FeatureScenario
+		out.blockCount = 1
+		for _, sc := range b.Scenarios {
+			if sc.IsSnippetBacked() {
+				out.snippetCount++
 			}
 		}
 	default:
@@ -498,10 +450,22 @@ func (s *renderState) renderNode(node spec.Node) (template.HTML, spec.CalloutSev
 	if err != nil {
 		return "", "", err
 	}
-	if frag != "" {
-		s.usedFeatures |= detectNestedFeatures(string(frag))
+	for _, e := range out.blockErrs {
+		s.valErrs.Add(e)
 	}
-	return frag, calloutSev, nil
+	if len(out.blockErrs) == 0 {
+		s.blockCount += out.blockCount
+		s.snippetCount += out.snippetCount
+		s.diagramCount += out.diagramCount
+		s.usedFeatures |= out.feature
+		if out.collectIDs {
+			collectElementIDs(string(out.frag), s.emittedIDs)
+		}
+	}
+	if out.frag != "" {
+		s.usedFeatures |= detectNestedFeatures(string(out.frag))
+	}
+	return out.frag, out.calloutSev, nil
 }
 
 // detectNestedFeatures inspects compiler-emitted HTML markers so nested prose,
